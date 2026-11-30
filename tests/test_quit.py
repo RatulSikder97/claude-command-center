@@ -1,0 +1,82 @@
+"""Quitting must actually exit, and restore the terminal.
+
+Regression: an app attribute named `_closing` shadowed Textual's MessagePump
+flag of the same name, so post_message() silently dropped the ExitApp message
+and `q` left the dashboard frozen on screen.
+"""
+
+import os
+import select
+import signal
+import struct
+import sys
+import time
+
+import pytest
+
+from claude_center.ui.app import CommandCenterApp
+
+pty = pytest.importorskip("pty")
+fcntl = pytest.importorskip("fcntl")
+termios = pytest.importorskip("termios")
+
+
+def test_app_does_not_shadow_textual_internals():
+    from textual.app import App
+    import inspect
+    import re
+    ours = set(re.findall(r"self\.(_[a-z][a-z0-9_]*)\s*(?::[^=]+)?=",
+                          inspect.getsource(CommandCenterApp)))
+    theirs = set()
+    for cls in App.__mro__:
+        try:
+            theirs |= set(re.findall(r"self\.(_[a-z][a-z0-9_]*)", inspect.getsource(cls)))
+        except (TypeError, OSError):
+            pass
+    assert not ours & theirs, f"shadows Textual internals: {sorted(ours & theirs)}"
+
+
+def _run_in_pty(keys: bytes, wait: float = 5.0) -> tuple[int | None, bytes]:
+    pid, fd = pty.fork()
+    if pid == 0:  # child: the real entry point, demo mode, isolated home (inherited env)
+        os.environ["TERM"] = "xterm-256color"
+        os.execv(sys.executable, [sys.executable, "-m", "claude_center", "--demo"])
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 150, 0, 0))
+    buf = b""
+
+    def pump(sec: float) -> None:
+        nonlocal buf
+        end = time.time() + sec
+        while time.time() < end:
+            r, _, _ = select.select([fd], [], [], 0.05)
+            if r:
+                try:
+                    buf += os.read(fd, 65536)
+                except OSError:
+                    return
+
+    pump(wait)
+    os.write(fd, keys)
+    deadline = time.time() + 10
+    status = None
+    while time.time() < deadline:
+        done, st = os.waitpid(pid, os.WNOHANG)
+        if done:
+            status = os.waitstatus_to_exitcode(st)
+            break
+        pump(0.1)
+    if status is None:
+        os.kill(pid, signal.SIGKILL)
+        os.waitpid(pid, 0)
+    pump(0.2)
+    os.close(fd)
+    return status, buf
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs a POSIX pty")
+@pytest.mark.parametrize("keys", [b"q", b"\x11"], ids=["q", "ctrl+q"])
+def test_real_process_quits_and_restores_terminal(keys):
+    status, out = _run_in_pty(keys)
+    assert b"Command Center" in out, "app never rendered"
+    assert status == 0, f"did not exit cleanly (status={status})"
+    assert b"\x1b[?1049l" in out, "alternate screen was not restored"

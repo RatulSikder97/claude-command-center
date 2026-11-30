@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1 — 2026-11-30
+
+- **Fix:** quitting (`q`, `Ctrl+Q`, or clicking Quit) left the dashboard frozen instead of exiting. An internal attribute shadowed a Textual flag of the same name, which made the app drop its own exit message.
+- Added regression tests that launch the real program in a terminal and require `q` / `Ctrl+Q` to exit cleanly and restore the terminal.
+
 ## 0.1.0 — 2026-11-30
 
 First public release.

@@ -99,7 +99,9 @@ class CommandCenterApp(App):
         self._last_logs = 0.0
         self._last_error: str | None = None
         self._poll_timer = None
-        self._closing = False
+        # NB: never name this `_closing`: Textual's MessagePump uses that flag and
+        # post_message() drops every message while it's True (that broke quit).
+        self._shutting_down = False
         super().__init__()
 
     # ------------------------------------------------------------ layout
@@ -285,7 +287,7 @@ class CommandCenterApp(App):
 
     def _ui_alive(self) -> bool:
         """False once shutdown starts: late worker results must not touch widgets."""
-        if self._closing or not self.is_running or not self.screen_stack:
+        if self._shutting_down or not self.is_running or not self.screen_stack:
             return False
         try:
             self.screen_stack[0].query_one(CenterHeader)
@@ -503,7 +505,7 @@ class CommandCenterApp(App):
         self.query_one("#agent-filter", Input).focus()
 
     async def action_quit(self) -> None:
-        self._closing = True
+        self._shutting_down = True
         kill_all()
         self.exit()
 
@@ -855,5 +857,5 @@ class CommandCenterApp(App):
 
     # ---------------------------------------------------------- shutdown
     async def on_unmount(self) -> None:
-        self._closing = True
+        self._shutting_down = True
         kill_all()
