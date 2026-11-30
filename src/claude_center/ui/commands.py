@@ -15,6 +15,7 @@ ACTIONS = [
     ("Queue task", "Add a task to a project's queue", "new_task"),
     ("Add project", "Register a project directory", "add_project"),
     ("Attach to agent", "Open the selected session in this terminal", "attach"),
+    ("Follow up", "Send a new prompt to the selected finished agent", "follow_up"),
     ("View logs", "Full-screen live logs for the selected agent", "logs"),
     ("View git diff", "Diff of the selected agent's directory", "diff"),
     ("Stop agent", "Stop the selected agent (confirmation)", "stop"),

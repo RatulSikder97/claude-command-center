@@ -147,6 +147,13 @@ class Task:
     created_at: float = 0.0
     started_at: float | None = None
     finished_at: float | None = None
+    depends_on: int | None = None  # run only after this task completes
+    resume_session: str | None = None  # follow-up: continue this session (full UUID)
+    resume_agent: str | None = None  # follow-up: short id of that session
+
+    @property
+    def is_follow_up(self) -> bool:
+        return bool(self.resume_session)
 
 
 @dataclass(slots=True)

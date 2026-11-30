@@ -30,6 +30,7 @@ DEFAULT_KEYBINDINGS: dict[str, str] = {
     "new_task": "a",
     "run_tests": "x",
     "toggle_dispatch": "z",
+    "follow_up": "m",
     "refresh": "ctrl+r",
     "view_dashboard": "ctrl+1,1",
     "view_projects": "ctrl+2,2",
@@ -74,6 +75,8 @@ class Environment:
 class Settings:
     theme: str = "catppuccin-mocha"
     refresh_interval: float = 2.0
+    # used while the terminal is unfocused or nothing is running / queued
+    idle_refresh_interval: float = 10.0
     git_refresh_interval: float = 5.0
     log_refresh_interval: float = 2.0
     log_lines: int = 400
@@ -114,6 +117,7 @@ class Settings:
                 setattr(s, key, min(hi, max(lo, v)))
 
         num("refresh_interval", 0.5, 300)
+        num("idle_refresh_interval", 1, 600)
         num("git_refresh_interval", 1, 600)
         num("log_refresh_interval", 0.5, 300)
         num("log_lines", 20, 10_000, int)

@@ -28,6 +28,9 @@ from .base import BackendError, CommandResult, LaunchSpec
 # "backgrounded · 676a41e3 · ccc-probe"
 _BG_ID = re.compile(r"backgrounded\s*[·:\-]\s*([0-9a-f]{6,})", re.IGNORECASE)
 _ID_SAFE = re.compile(r"^[A-Za-z0-9._\- ]{1,128}$")
+_UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+# "note: session d391e7d6 is already running in the background, so this started a copy as d58a75ed"
+_COPY_NOTE = re.compile(r"started a copy as ([0-9a-f]{6,})", re.IGNORECASE)
 
 FORBIDDEN_FLAGS = (
     "--dangerously-skip-permissions",
@@ -47,14 +50,29 @@ def build_launch_argv(binary: str, spec: LaunchSpec) -> list[str]:
         argv += ["--worktree", spec.worktree]
     if spec.append_system_prompt:
         argv += ["--append-system-prompt", spec.append_system_prompt]
-    prompt = spec.prompt.strip()
-    # A leading dash would be parsed as an option by the CLI.
-    if prompt.startswith("-"):
-        prompt = "Task: " + prompt
-    argv.append(prompt)
+    argv.append(safe_prompt(spec.prompt))
     if any(f in argv[:-1] for f in FORBIDDEN_FLAGS):
         raise ValueError("permission-bypass flags are never passed by claude-center")
     return argv
+
+
+def safe_prompt(prompt: str) -> str:
+    prompt = prompt.strip()
+    # A leading dash would be parsed as an option by the CLI.
+    return "Task: " + prompt if prompt.startswith("-") else prompt
+
+
+def build_follow_up_argv(binary: str, session_id: str, prompt: str) -> list[str]:
+    """`claude --bg --resume <uuid> <prompt>`: verified on 2.1.332 to wake a
+    stopped session in place ("woke session … with its saved options")."""
+    if not _UUID.match(session_id):
+        raise ValueError(f"not a session UUID: {session_id!r}")
+    return [binary, "--bg", "--resume", session_id, safe_prompt(prompt)]
+
+
+def parse_copy_id(output: str) -> str | None:
+    m = _COPY_NOTE.search(output)
+    return m.group(1) if m else None
 
 
 def parse_sessions(stdout: str) -> list[dict[str, Any]]:
@@ -123,6 +141,19 @@ class ClaudeCLIBackend:
         try:
             code, out, err = await run(argv, cwd=spec.cwd, env=spec.env, timeout=60,
                                        track=False)
+        except CommandNotFound:
+            return CommandResult(False, f"Claude Code CLI not found ({self.binary!r})")
+        text = "\n".join(t for t in (out.strip(), err.strip()) if t)
+        return CommandResult(code == 0, text, parse_launch_id(text) if code == 0 else None)
+
+    async def follow_up(self, session_id: str, prompt: str, *, cwd: str,
+                        env: dict[str, str]) -> CommandResult:
+        try:
+            argv = build_follow_up_argv(self.binary, session_id, prompt)
+        except ValueError as exc:
+            return CommandResult(False, str(exc))
+        try:
+            code, out, err = await run(argv, cwd=cwd, env=env, timeout=60, track=False)
         except CommandNotFound:
             return CommandResult(False, f"Claude Code CLI not found ({self.binary!r})")
         text = "\n".join(t for t in (out.strip(), err.strip()) if t)

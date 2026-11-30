@@ -50,6 +50,13 @@ class Snapshot:
         return [a for a in self.agents if a.kind == "background" and a.status.is_active]
 
 
+def poll_due(now: float, last: float, *, base: float, idle_interval: float,
+             idle: bool) -> bool:
+    """Adaptive polling: every ``base`` seconds normally, every
+    ``idle_interval`` while idle (terminal unfocused, or nothing active/queued)."""
+    return now - last >= (max(base, idle_interval) if idle else base) - 0.05
+
+
 def agent_key(rec: dict[str, Any]) -> str:
     if rec.get("id"):
         return f"bg:{rec['id']}"

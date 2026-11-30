@@ -271,6 +271,7 @@ async def test_dispatcher_lost_session(fake_claude, store, tmp_path):
     await disp.tick(await mon.poll())
     fake_claude.seed([])
     store.update_task(t.id, started_at=time.time() - 3600)
+    disp._launch_end[t.id] = time.time() - 3600  # an hour has passed since launch
     await disp.tick(await mon.poll())
     assert store.get_task(t.id).status is TaskStatus.FAILED
 
@@ -383,3 +384,209 @@ async def test_demo_seeded_tasks_are_linked(tmp_path, store):
     snap = await make_monitor(DemoBackend(ws, seed=1), store).poll()
     linked = [a for a in snap.agents if a.task_id]
     assert len(linked) == len(INITIAL_SESSIONS) and all(a.model for a in linked)
+
+
+# ------------------------------------------------- v0.2: follow-ups and chains
+def _session(d, sid_short, *, state, alive, started_offset=0, name="ccc-p-t1-ab12"):
+    import uuid as _uuid
+    rec = {"id": sid_short, "cwd": str(d), "kind": "background",
+           "startedAt": int((time.time() + started_offset) * 1000),
+           "sessionId": str(_uuid.uuid4()), "name": name, "state": state}
+    if alive:
+        rec.update(pid=4242, status="idle" if state == "done" else "busy")
+    return rec
+
+
+def test_follow_up_argv_is_validated():
+    from claude_center.adapters.claude_cli import build_follow_up_argv, parse_copy_id
+    sid = "d391e7d6-ada3-40ab-b3d2-11fd28e2d9b9"
+    argv = build_follow_up_argv("claude", sid, "-now add tests")
+    assert argv == ["claude", "--bg", "--resume", sid, "Task: -now add tests"]
+    assert not set(FORBIDDEN_FLAGS) & set(argv)
+    with pytest.raises(ValueError):
+        build_follow_up_argv("claude", "abc; rm -rf /", "x")
+    note = ("note: session d391e7d6 is already running in the background, so this started "
+            "a copy as d58a75ed. `claude attach d391e7d6` opens the original.")
+    assert parse_copy_id(note) == "d58a75ed"
+
+
+async def test_follow_up_stops_live_session_then_resumes_in_place(fake_claude, store, tmp_path):
+    settings = Settings()
+    be = ClaudeCLIBackend(fake_claude.path)
+    mon = make_monitor(be, store, settings)
+    disp = Dispatcher(store, be, settings)
+    d = tmp_path / "p"
+    d.mkdir()
+    p = store.add_project("p", str(d))
+    rec = _session(d, "aaaa0001", state="done", alive=True, started_offset=-600)
+    fake_claude.seed([rec])
+    snap = await mon.poll()
+    agent = snap.find("aaaa0001")
+    t = store.add_task(p.id, "Follow-up", "now add tests", priority=1,
+                       resume_session=agent.session_id, resume_agent=agent.id)
+    ev = await disp.launch(t, p, snap)
+    assert ev.level == "success", ev
+    verbs = [c["argv"][:2] for c in fake_claude.calls()]
+    assert ["stop", "aaaa0001"] in verbs and ["--bg", "--resume"] in verbs
+    assert verbs.index(["stop", "aaaa0001"]) < verbs.index(["--bg", "--resume"])
+    sessions = fake_claude.sessions()
+    assert len(sessions) == 1 and sessions[0]["state"] == "working"  # in place, no copy
+    task = store.get_task(t.id)
+    assert task.status is TaskStatus.RUNNING and task.agent_id == "aaaa0001"
+    resume_call = next(c for c in fake_claude.calls() if c["argv"][:2] == ["--bg", "--resume"])
+    assert resume_call["cwd"] == str(d)
+
+    # the session finishes its new turn -> the follow-up task completes
+    sessions[0].update(state="done", status="idle")
+    fake_claude.seed(sessions)
+    await disp.tick(await mon.poll())
+    assert store.get_task(t.id).status is TaskStatus.COMPLETED
+
+
+async def test_stale_done_row_does_not_complete_follow_up(store, tmp_path):
+    """Before the woken session is listed, its previous 'done' turn (older
+    startedAt) must not be mistaken for the follow-up finishing."""
+    from claude_center.models import Agent, AgentStatus
+    from claude_center.services.monitor import Snapshot
+    p = store.add_project("p", str(tmp_path))
+    t = store.add_task(p.id, "f", "x", resume_session="s", resume_agent="aaaa0001")
+    store.claim_task(t.id)
+    store.update_task(t.id, status=TaskStatus.RUNNING, agent_id="aaaa0001")
+    old = Agent(key="bg:aaaa0001", kind="background", cwd=str(tmp_path),
+                started_at=time.time() - 600, status=AgentStatus.COMPLETED, id="aaaa0001")
+    snap = Snapshot(agents=[old], ok=True)
+    disp = Dispatcher(store, None, Settings())
+    disp.sync(snap)
+    assert store.get_task(t.id).status is TaskStatus.RUNNING
+
+
+async def test_follow_up_waits_while_session_busy(fake_claude, store, tmp_path):
+    settings = Settings()
+    be = ClaudeCLIBackend(fake_claude.path)
+    mon = make_monitor(be, store, settings)
+    disp = Dispatcher(store, be, settings)
+    d = tmp_path / "p"
+    d.mkdir()
+    p = store.add_project("p", str(d))
+    fake_claude.seed([_session(d, "bbbb0002", state="working", alive=True, started_offset=-60)])
+    snap = await mon.poll()
+    a = snap.find("bbbb0002")
+    t = store.add_task(p.id, "f", "then do docs", resume_session=a.session_id, resume_agent=a.id)
+    await disp.tick(snap)
+    assert store.get_task(t.id).status is TaskStatus.QUEUED  # busy: never fork it
+    assert not any(c["argv"][:2] == ["--bg", "--resume"] for c in fake_claude.calls())
+    sessions = fake_claude.sessions()
+    sessions[0].update(state="done", status="idle")
+    fake_claude.seed(sessions)
+    await disp.tick(await mon.poll())
+    assert store.get_task(t.id).status is TaskStatus.RUNNING
+    assert len(fake_claude.sessions()) == 1
+
+
+async def test_task_chain_runs_in_order_and_cancels_on_failure(fake_claude, store, tmp_path):
+    settings = Settings()
+    be = ClaudeCLIBackend(fake_claude.path)
+    mon = make_monitor(be, store, settings)
+    disp = Dispatcher(store, be, settings)
+    d = tmp_path / "p"
+    d.mkdir()
+    p = store.add_project("p", str(d))
+    a = store.add_task(p.id, "A refactor", "refactor", priority=3)
+    b = store.add_task(p.id, "B tests", "tests", priority=1, depends_on=a.id)
+    c = store.add_task(p.id, "C docs", "docs", priority=1, depends_on=b.id)
+    await disp.tick(await mon.poll())
+    assert store.get_task(a.id).status is TaskStatus.RUNNING
+    assert store.get_task(b.id).status is TaskStatus.QUEUED  # higher priority, but blocked
+    assert len(fake_claude.sessions()) == 1
+
+    sessions = fake_claude.sessions()
+    sessions[0].update(state="done", status="idle")
+    fake_claude.seed(sessions)
+    await disp.tick(await mon.poll())  # A completes; B becomes eligible
+    await disp.tick(await mon.poll())
+    assert store.get_task(a.id).status is TaskStatus.COMPLETED
+    assert store.get_task(b.id).status is TaskStatus.RUNNING
+    assert store.get_task(c.id).status is TaskStatus.QUEUED
+
+    sessions = fake_claude.sessions()
+    for s in sessions:
+        if f"-t{b.id}-" in s["name"]:
+            s.update(state="failed")
+            s.pop("pid", None)
+            s.pop("status", None)
+    fake_claude.seed(sessions)
+    events = await disp.tick(await mon.poll())
+    await disp.tick(await mon.poll())
+    assert store.get_task(b.id).status is TaskStatus.FAILED
+    c_task = store.get_task(c.id)
+    assert c_task.status is TaskStatus.CANCELLED and f"#{b.id}" in c_task.error
+    assert len(fake_claude.sessions()) == 2  # C never launched
+
+
+def test_deleting_prerequisite_unblocks_dependent(store, tmp_path):
+    p = store.add_project("p", str(tmp_path))
+    a = store.add_task(p.id, "a", "a")
+    b = store.add_task(p.id, "b", "b", depends_on=a.id)
+    assert store.next_queued().id == a.id
+    store.delete_task(a.id)
+    assert store.get_task(b.id).depends_on is None
+    assert store.next_queued().id == b.id
+
+
+async def test_demo_backend_follow_up(tmp_path, store):
+    from claude_center.adapters.demo import DemoBackend, ensure_demo_workspace
+    ws = ensure_demo_workspace(tmp_path / "demo")
+    be = DemoBackend(ws, seed=1)
+    rec = next(r for r in await be.list_sessions({}) if r.get("state") == "done"
+               or r.get("state") == "failed")
+    res = await be.follow_up(rec["sessionId"], "one more thing", cwd=rec["cwd"], env={})
+    assert res.ok and res.agent_id == rec["id"]
+    again = next(r for r in await be.list_sessions({}) if r.get("id") == rec["id"])
+    assert again["state"] == "working" and again["startedAt"] > rec["startedAt"]
+
+
+async def test_follow_up_waits_for_stopped_process_to_exit(fake_claude, store, tmp_path,
+                                                          monkeypatch):
+    """Regression (found against the real CLI): `claude stop` returns before the
+    process exits, and resuming too early forks a copy."""
+    import claude_center.services.dispatcher as dmod
+    monkeypatch.setattr(dmod, "STOP_POLL_SECONDS", 0.01)
+    monkeypatch.setattr(dmod, "STOP_SETTLE_SECONDS", 0.01)
+    monkeypatch.setenv("FAKE_CLAUDE_SLOW_STOP", "3")
+    settings = Settings()
+    be = ClaudeCLIBackend(fake_claude.path)
+    mon = make_monitor(be, store, settings)
+    disp = Dispatcher(store, be, settings)
+    d = tmp_path / "p"
+    d.mkdir()
+    p = store.add_project("p", str(d))
+    fake_claude.seed([_session(d, "cccc0003", state="done", alive=True, started_offset=-600)])
+    snap = await mon.poll()
+    a = snap.find("cccc0003")
+    t = store.add_task(p.id, "f", "more", resume_session=a.session_id, resume_agent=a.id)
+    ev = await disp.launch(t, p, snap)
+    assert ev.level == "success", ev.message
+    assert len(fake_claude.sessions()) == 1  # resumed in place, no copy
+    assert store.get_task(t.id).agent_id == "cccc0003"
+
+
+async def test_follow_up_fails_cleanly_if_process_never_exits(fake_claude, store, tmp_path,
+                                                             monkeypatch):
+    import claude_center.services.dispatcher as dmod
+    monkeypatch.setattr(dmod, "STOP_POLL_SECONDS", 0.01)
+    monkeypatch.setattr(dmod, "STOP_WAIT_SECONDS", 0.05)
+    monkeypatch.setenv("FAKE_CLAUDE_SLOW_STOP", "1000")
+    settings = Settings()
+    be = ClaudeCLIBackend(fake_claude.path)
+    disp = Dispatcher(store, be, settings)
+    d = tmp_path / "p"
+    d.mkdir()
+    p = store.add_project("p", str(d))
+    fake_claude.seed([_session(d, "dddd0004", state="done", alive=True, started_offset=-600)])
+    snap = await make_monitor(be, store, settings).poll()
+    a = snap.find("dddd0004")
+    t = store.add_task(p.id, "f", "more", resume_session=a.session_id, resume_agent=a.id)
+    ev = await disp.launch(t, p, snap)
+    assert ev.level == "error" and "did not exit" in ev.message
+    assert store.get_task(t.id).status is TaskStatus.FAILED
+    assert not any(c["argv"][:2] == ["--bg", "--resume"] for c in fake_claude.calls())

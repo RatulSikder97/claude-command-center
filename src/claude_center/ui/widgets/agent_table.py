@@ -6,19 +6,19 @@ import time
 
 from rich.text import Text
 from textual.binding import Binding
-from textual.events import Click
+from textual.events import Click, Resize
 from textual.message import Message
 from textual.widgets import DataTable
 
 from ...models import Agent
 from ..style import ago, duration, shorten_path
 
-COMPACT = [  # most important first: narrow panels clip from the right
+COMPACT = [  # priority order: columns are dropped from the end when space runs out
     ("st", "", 1),
-    ("agent", "Agent", 22),
-    ("status", "Status", 22),
+    ("agent", "Agent", 20),
+    ("status", "Status", 21),
     ("project", "Project", 16),
-    ("task", "Task", 18),
+    ("task", "Task", 16),
     ("branch", "Branch", 12),
     ("elapsed", "Elapsed", 7),
     ("activity", "Activity", 10),
@@ -26,11 +26,37 @@ COMPACT = [  # most important first: narrow panels clip from the right
     ("model", "Model", 8),
 ]
 
-FULL = COMPACT + [
-    ("kind", "Kind", 11),
-    ("id", "ID", 9),
+FULL = COMPACT[:4] + [("id", "ID", 9), ("kind", "Kind", 11)] + COMPACT[4:] + [
     ("cwd", "Directory", 36),
 ]
+
+ALWAYS = {"st", "agent", "status"}
+CELL_PADDING = 2  # DataTable pads each cell by one column on both sides
+GROW = {"agent": 16, "task": 24, "project": 6}  # where spare width goes, and how much
+
+
+def fit_columns(columns: list[tuple[str, str, int]], available: int
+                ) -> list[tuple[str, str, int]]:
+    """Pick the columns that fit ``available`` cells, in priority order, then
+    hand leftover width to the columns that benefit most from it."""
+    if available <= 0:
+        return list(columns)
+    chosen: list[tuple[str, str, int]] = []
+    used = 0
+    for key, label, width in columns:
+        need = width + CELL_PADDING
+        if key in ALWAYS or used + need <= available:
+            chosen.append((key, label, width))
+            used += need
+        else:
+            break  # keep strict priority: never show a later column without earlier ones
+    spare = available - used
+    grown = []
+    for key, label, width in chosen:
+        extra = min(GROW.get(key, 0), max(0, spare))
+        spare -= extra
+        grown.append((key, label, width + extra))
+    return grown
 
 
 class AgentTable(DataTable):
@@ -56,13 +82,30 @@ class AgentTable(DataTable):
 
     def __init__(self, *, full: bool = False, **kw) -> None:
         super().__init__(cursor_type="row", zebra_stripes=False, **kw)
-        self._cols = FULL if full else COMPACT
+        self._all_cols = FULL if full else COMPACT
+        self._cols = list(self._all_cols)
         self._agents: dict[str, Agent] = {}
+        self._rows: list[Agent] = []
         self._order: list[str] = []
 
     def on_mount(self) -> None:
-        for key, label, width in self._cols:
+        self._apply_columns(self._cols)
+
+    def _apply_columns(self, cols: list[tuple[str, str, int]]) -> None:
+        self._cols = cols
+        self.clear(columns=True)
+        for key, label, width in cols:
             self.add_column(label, key=key, width=width)
+        self._order = []  # force a full row rebuild
+
+    def on_resize(self, event: Resize) -> None:
+        # leave a cell for the vertical scrollbar
+        cols = fit_columns(self._all_cols, event.size.width - 1)
+        if cols != self._cols:
+            selected = self.selected.key if self.selected else None
+            self._apply_columns(cols)
+            if self._rows:
+                self.update_agents(self._rows, keep=selected)
 
     @property
     def selected(self) -> Agent | None:
@@ -98,9 +141,10 @@ class AgentTable(DataTable):
             cells["status"].append(f" · {a.waiting_for}", style=dim)
         return [cells[k] for k, _, _ in self._cols]
 
-    def update_agents(self, agents: list[Agent]) -> None:
+    def update_agents(self, agents: list[Agent], keep: str | None = None) -> None:
         now = time.time()
-        selected = self.selected.key if self.selected else None
+        selected = keep or (self.selected.key if self.selected else None)
+        self._rows = list(agents)
         new_order = [a.key for a in agents]
         self._agents = {a.key: a for a in agents}
         if new_order != self._order:

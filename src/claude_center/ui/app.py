@@ -24,11 +24,12 @@ from ..proc import kill_all, run
 from ..redact import redact
 from ..termrender import render as render_terminal
 from ..services.dispatcher import Dispatcher
-from ..services.monitor import Monitor, Snapshot
+from ..services.monitor import Monitor, Snapshot, poll_due
 from ..services.notifier import Notifier, notices_for
 from .commands import CenterCommands
 from .screens.modals import (
-    AgentForm, AgentRequest, ConfirmModal, HelpScreen, ProjectForm, ProjectRequest,
+    AgentForm, AgentRequest, ConfirmModal, FollowUpForm, HelpScreen, ProjectForm,
+    ProjectRequest,
     TemplatesModal, TextViewer,
 )
 from .style import Styler
@@ -47,6 +48,7 @@ _DESCRIPTIONS = {
     "diff": ("Diff", True), "stop": ("Stop", True), "restart": ("Restart", False),
     "search": ("Filter", True), "pin": ("Pin", False), "new_task": ("Queue task", True),
     "run_tests": ("Tests", False), "toggle_dispatch": ("Dispatch", False),
+    "follow_up": ("Follow up", True),
     "refresh": ("Refresh", False), "view_dashboard": ("Dashboard", False),
     "view_projects": ("Projects", False), "view_sessions": ("Sessions", False),
     "view_tasks": ("Tasks", False), "view_settings": ("Settings", False),
@@ -102,6 +104,8 @@ class CommandCenterApp(App):
         # NB: never name this `_closing`: Textual's MessagePump uses that flag and
         # post_message() drops every message while it's True (that broke quit).
         self._shutting_down = False
+        self._focused = True  # terminal focus (AppFocus/AppBlur, if the terminal reports it)
+        self._last_poll = 0.0
         super().__init__()
 
     # ------------------------------------------------------------ layout
@@ -145,14 +149,38 @@ class CommandCenterApp(App):
 
     def on_resize(self, event) -> None:
         width = event.size.width
-        self.screen.set_class(width < 150, "-narrow")
-        self.screen.set_class(width < 100, "-very-narrow")
+        # details panel needs ~40 cols; keep at least ~60 for the agent table
+        self.screen.set_class(width < 130, "-narrow")
+        self.screen.set_class(width < 90, "-very-narrow")
 
     def _start_polling(self) -> None:
         if self._poll_timer is not None:
             self._poll_timer.stop()
-        self._poll_timer = self.set_interval(self.settings.refresh_interval, self.poll_now)
+        self._poll_timer = self.set_interval(self.settings.refresh_interval, self._poll_tick)
         self.poll_now()
+
+    def _is_idle(self) -> bool:
+        if not self._focused:
+            return True
+        if any(a.status.is_active for a in self.snapshot.agents):
+            return False
+        waiting = (TaskStatus.DISPATCHING, TaskStatus.RUNNING, TaskStatus.BLOCKED)
+        if any(t.status in waiting for t in self.tasks):
+            return False
+        has_queued = any(t.status is TaskStatus.QUEUED for t in self.tasks)
+        return not (has_queued and not self.settings.dispatch_paused)
+
+    def _poll_tick(self) -> None:
+        if poll_due(time.time(), self._last_poll, base=self.settings.refresh_interval,
+                    idle_interval=self.settings.idle_refresh_interval, idle=self._is_idle()):
+            self.poll_now()
+
+    def on_app_focus(self) -> None:
+        self._focused = True
+        self.poll_now()  # catch up immediately when the user comes back
+
+    def on_app_blur(self) -> None:
+        self._focused = False
 
     @work(group="meta", exclusive=True)
     async def _get_version(self) -> None:
@@ -178,6 +206,7 @@ class CommandCenterApp(App):
     def poll_now(self) -> None:
         if not self._polling:
             self._polling = True  # set before the worker starts: no double polls
+            self._last_poll = time.time()
             self._poll_cycle()
 
     @work(group="poll", exclusive=False)
@@ -589,11 +618,18 @@ class CommandCenterApp(App):
             if req is not None:
                 self._submit_agent(req)
 
+        names = {p.id: p.name for p in self.projects}
+        open_tasks = [
+            (f"#{t.id} {t.title[:40]} · {names.get(t.project_id, '?')} ({t.status.value})", t.id)
+            for t in self.store.list_tasks()
+            if not t.status.is_terminal or t.status is TaskStatus.COMPLETED
+        ][:200]
         self.push_screen(AgentForm(
             self.projects, project_id=project.id if project else None,
             templates=self.store.list_templates(), queue_only=queue_only,
             default_model=self.settings.default_model,
-            default_mode=self.settings.default_permission_mode), done)
+            default_mode=self.settings.default_permission_mode,
+            open_tasks=open_tasks), done)
 
     def action_new_agent(self) -> None:
         self._open_agent_form(queue_only=False)
@@ -608,8 +644,20 @@ class CommandCenterApp(App):
             return
         task = self.store.add_task(
             project.id, req.title, req.prompt, priority=req.priority, model=req.model,
-            permission_mode=req.permission_mode, use_worktree=req.use_worktree)
-        if req.queue_only:
+            permission_mode=req.permission_mode, use_worktree=req.use_worktree,
+            depends_on=req.depends_on)
+        prereq = self.store.get_task(req.depends_on) if req.depends_on else None
+        if prereq is not None and prereq.status is not TaskStatus.COMPLETED:
+            self.log_activity("info", f"Queued task #{task.id} {task.title!r} to run after "
+                              f"#{prereq.id}", project.id)
+            self.notify(f"Queued: starts when task #{prereq.id} completes.")
+            self.poll_now()
+            return
+        await self._start_or_queue(task, project, queue_only=req.queue_only)
+
+    async def _start_or_queue(self, task: Task, project: Project, *, queue_only: bool) -> None:
+        """Launch now if capacity allows (explicit user action), else queue."""
+        if queue_only:
             self.log_activity("info", f"Queued task #{task.id} {task.title!r}", project.id)
             if self.settings.dispatch_paused:
                 self.notify("Queued. Dispatch is paused (z to resume).")
@@ -628,12 +676,52 @@ class CommandCenterApp(App):
                 f"#{task.id} instead of launching", project.id)
             self.notify("At max concurrent agents — queued instead.", severity="warning")
             return
-        self.notify(f"Launching agent in {project.name}…", timeout=2)
+        if task.is_follow_up and not self.dispatcher.follow_up_ready(task, self.snapshot):
+            self.notify("That agent is busy; the follow-up starts when it finishes.")
+            self.poll_now()
+            return
+        self.notify("Sending follow-up…" if task.is_follow_up
+                    else f"Launching agent in {project.name}…", timeout=2)
         ev = await self.dispatcher.launch(task, project, self.snapshot)
         self.log_activity(ev.level, ev.message, ev.project_id)
         if ev.level == "error":
             self.notify(redact(ev.message), severity="error", timeout=8)
         self.poll_now()
+
+    def action_follow_up(self) -> None:
+        agent = self._require_agent()
+        if agent is None:
+            return
+        if agent.status.is_active:
+            self.notify(f"{agent.display_name} is {agent.status.label.lower()}. Attach (Enter) "
+                        "to talk to a running session.", severity="warning")
+            return
+        if not agent.session_id:
+            self.notify("Claude Code didn't report a session id for this agent.",
+                        severity="warning")
+            return
+        project = self._project(agent.project_id)
+        if project is None:
+            self.notify("Register this agent's project (p) to send follow-ups.",
+                        severity="warning")
+            return
+        last = next((t for t in self.tasks if t.id == agent.task_id), None)
+
+        def done(prompt: str | None) -> None:
+            if prompt:
+                self._submit_follow_up(agent, project, prompt)
+
+        self.push_screen(FollowUpForm(agent.display_name, project.name,
+                                      last.title if last else None,
+                                      will_stop=agent.pid is not None), done)
+
+    @work(group="launch", exclusive=False)
+    async def _submit_follow_up(self, agent: Agent, project: Project, prompt: str) -> None:
+        first = prompt.splitlines()[0]
+        task = self.store.add_task(
+            project.id, f"Follow-up: {first[:50]}", prompt, priority=1,
+            resume_session=agent.session_id, resume_agent=agent.id)
+        await self._start_or_queue(task, project, queue_only=False)
 
     def action_attach(self) -> None:
         agent = self._require_agent()

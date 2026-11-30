@@ -19,6 +19,17 @@ from .monitor import Snapshot, match_project
 # How long a freshly launched session may be missing from `claude agents`
 # before its task is considered lost.
 LAUNCH_GRACE_SECONDS = 45.0
+# `claude stop` returns before the session's process has exited; resuming
+# while it is still alive forks a copy (observed on 2.1.332), so wait for exit.
+STOP_WAIT_SECONDS = 15.0
+STOP_POLL_SECONDS = 0.5
+# Measured on 2.1.332: the pid leaves `claude agents` ~0.1 s after stop, but a
+# resume within that window still forks; 3 s later it wakes in place. There is
+# no observable "released" signal, so settle for a margin above that.
+STOP_SETTLE_SECONDS = 4.0
+# A session that started this long before the task was claimed belongs to an
+# earlier run (old name reuse, or the previous turn of a resumed session).
+CLOCK_SLACK_SECONDS = 5.0
 
 _AGENT_TO_TASK: dict[AgentStatus, TaskStatus] = {
     AgentStatus.RUNNING: TaskStatus.RUNNING,
@@ -50,6 +61,7 @@ class Dispatcher:
         self.backend = backend
         self.settings = settings
         self._launching: set[int] = set()
+        self._launch_end: dict[int, float] = {}  # task id -> when its launch call returned
         # tick() and launch() are entered from different workers (poll loop,
         # manual "new agent"); serialise them so capacity math sees one world.
         self._lock = asyncio.Lock()
@@ -88,22 +100,35 @@ class Dispatcher:
 
     @staticmethod
     def _match(task: Task, snap: Snapshot) -> Agent | None:
-        """Find a task's session: by id, else by its (unique) launch name —
-        but never a session that started before this attempt did."""
+        """Find a task's session: by id, else by its (unique) launch name, but
+        never a run that started before this attempt was claimed. A resumed
+        session gets a fresh startedAt, so its previous "done" turn is ignored."""
         if task.agent_id:
-            return snap.find(task.agent_id)
-        if not task.agent_name:
+            agent = snap.find(task.agent_id)
+        elif task.agent_name:
+            agent = snap.find(None, task.agent_name)
+        else:
             return None
-        agent = snap.find(None, task.agent_name)
-        if agent is not None and task.started_at and agent.started_at < task.started_at - 120:
+        if agent is not None and task.started_at and \
+                agent.started_at < task.started_at - CLOCK_SLACK_SECONDS:
             return None
         return agent
+
+    def _grace_over(self, task: Task, now: float) -> bool:
+        """True once a launched task has had LAUNCH_GRACE_SECONDS (measured from
+        the end of its launch call) to show up in `claude agents`."""
+        start = max(task.started_at or 0, self._launch_end.get(task.id, 0))
+        return start + LAUNCH_GRACE_SECONDS < now
 
     def sync(self, snap: Snapshot) -> list[DispatchEvent]:
         """Reflect session state onto tasks. Only runs on successful polls."""
         events: list[DispatchEvent] = []
         if not snap.ok:
             return events
+        for t in self.store.cancel_orphaned_dependents():
+            events.append(DispatchEvent(
+                "warning", f"Task #{t.id} cancelled: prerequisite #{t.depends_on} "
+                "did not complete", t.project_id))
         live = self.store.list_tasks(
             statuses=[TaskStatus.DISPATCHING, TaskStatus.RUNNING, TaskStatus.BLOCKED]
         )
@@ -113,7 +138,7 @@ class Dispatcher:
                 continue
             agent = self._match(task, snap)
             if agent is None:
-                if (task.started_at or 0) + LAUNCH_GRACE_SECONDS < now:
+                if self._grace_over(task, now):
                     self.store.update_task(
                         task.id, status=TaskStatus.FAILED, finished_at=now,
                         error="session no longer listed by `claude agents`",
@@ -150,8 +175,7 @@ class Dispatcher:
                                                  TaskStatus.BLOCKED]):
             if t.id in self._launching:
                 continue
-            if self._match(t, snap) is None and \
-                    (t.started_at or 0) + LAUNCH_GRACE_SECONDS >= now:
+            if self._match(t, snap) is None and not self._grace_over(t, now):
                 unseen += 1
         in_flight = len(self._launching)
         return self.settings.max_concurrent_agents - len(active) - in_flight - unseen
@@ -159,10 +183,14 @@ class Dispatcher:
     async def _dispatch(self, snap: Snapshot) -> list[DispatchEvent]:
         events: list[DispatchEvent] = []
         skipped: set[int] = set()
+        waiting: set[int] = set()  # follow-ups whose session is still busy
         while self.free_slots(snap) > 0:
-            task = self.store.next_queued(exclude_projects=skipped)
+            task = self.store.next_queued(exclude_projects=skipped, exclude_tasks=waiting)
             if task is None:
                 break
+            if task.is_follow_up and not self.follow_up_ready(task, snap):
+                waiting.add(task.id)
+                continue
             project = self.store.get_project(task.project_id)
             if project is None:
                 self.store.update_task(task.id, status=TaskStatus.FAILED,
@@ -205,6 +233,8 @@ class Dispatcher:
         if not self.store.claim_task(task.id):
             return DispatchEvent("info", f"Task #{task.id} is already being dispatched",
                                  project.id)
+        if task.is_follow_up:
+            return await self._launch_follow_up(task, project, snap)
         self._launching.add(task.id)
         # Random suffix: SQLite may reuse task ids, and `claude agents --all`
         # keeps finished sessions listed under their old names.
@@ -237,21 +267,22 @@ class Dispatcher:
             return DispatchEvent("error", f"Launch failed for #{task.id}: {exc}", project.id)
         finally:
             self._launching.discard(task.id)
-        # Grace for "session not listed yet" is measured from the end of launch.
+        # Grace for "session not listed yet" is measured from the end of launch;
+        # started_at keeps the claim time, which _match() relies on.
         launched_at = time.time()
+        self._launch_end[task.id] = launched_at
         if not result.ok:
             if "timed out" in result.output:
                 # The CLI may still have backgrounded the session: let sync()
                 # find it by name, or fail it after the grace period.
-                self.store.update_task(task.id, started_at=launched_at,
-                                       error="launch timed out; waiting for session")
+                self.store.update_task(task.id, error="launch timed out; waiting for session")
                 return DispatchEvent("warning", f"Launch of #{task.id} timed out; "
                                      "watching for the session", project.id)
             self.store.update_task(task.id, status=TaskStatus.FAILED, finished_at=launched_at,
                                    error=result.message)
             return DispatchEvent("error", f"Launch failed for #{task.id}: {result.message}",
                                  project.id)
-        fields: dict = {"status": TaskStatus.RUNNING, "started_at": launched_at}
+        fields: dict = {"status": TaskStatus.RUNNING}
         if result.agent_id:
             fields["agent_id"] = result.agent_id
             self.store.bind_launch(name, result.agent_id)
@@ -259,3 +290,70 @@ class Dispatcher:
         where = f" in worktree {worktree}" if worktree else ""
         return DispatchEvent(
             "success", f"Launched {name}{where} (id {result.agent_id or '?'})", project.id)
+
+    # --------------------------------------------------------- follow-ups
+    @staticmethod
+    def follow_up_ready(task: Task, snap: Snapshot) -> bool:
+        """A follow-up may start once its session isn't working or blocked
+        (resuming a busy session would fork a copy instead of continuing it)."""
+        agent = snap.find(task.resume_agent) if task.resume_agent else None
+        return agent is None or not agent.status.is_active
+
+    async def _wait_for_exit(self, agent_id: str, env: dict[str, str]) -> bool:
+        """Poll `claude agents` until the session no longer reports a pid."""
+        deadline = time.monotonic() + STOP_WAIT_SECONDS
+        while True:
+            records = await self.backend.list_sessions(env)
+            rec = next((r for r in records if r.get("id") == agent_id), None)
+            if rec is None or rec.get("pid") is None:
+                await asyncio.sleep(STOP_SETTLE_SECONDS)
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            await asyncio.sleep(STOP_POLL_SECONDS)
+
+    async def _launch_follow_up(self, task: Task, project: Project,
+                                snap: Snapshot) -> DispatchEvent:
+        """Continue an existing session with ``task.prompt``.
+
+        Verified on Claude Code 2.1.332: `claude --bg --resume <uuid> <prompt>`
+        wakes a session in place only when its process isn't running; a
+        finished-but-alive session would be copied instead. So a live session
+        is stopped first (its conversation is kept), then resumed.
+        """
+        self._launching.add(task.id)
+        agent = snap.find(task.resume_agent) if task.resume_agent else None
+        env = self.settings.env_for(project.environment)
+        env.update(project.env)
+        cwd = agent.cwd if agent is not None and os.path.isdir(agent.cwd) else project.path
+        try:
+            if agent is not None and agent.pid is not None:
+                stopped = await self.backend.stop(agent.id or "", env)
+                if not stopped.ok:
+                    raise RuntimeError(f"could not stop session first: {stopped.message}")
+                if not await self._wait_for_exit(agent.id or "", env):
+                    raise RuntimeError("session process did not exit after stop; not "
+                                       "resuming (it would fork a copy)")
+            result = await self.backend.follow_up(task.resume_session or "", task.prompt,
+                                                  cwd=cwd, env=env)
+        except Exception as exc:  # noqa: BLE001 — never leave a claimed task stuck
+            self.store.update_task(task.id, status=TaskStatus.FAILED, finished_at=time.time(),
+                                   error=f"follow-up failed: {exc}")
+            return DispatchEvent("error", f"Follow-up #{task.id} failed: {exc}", project.id)
+        finally:
+            self._launching.discard(task.id)
+        self._launch_end[task.id] = time.time()
+        if not result.ok:
+            self.store.update_task(task.id, status=TaskStatus.FAILED, finished_at=time.time(),
+                                   error=result.message)
+            return DispatchEvent("error", f"Follow-up #{task.id} failed: {result.message}",
+                                 project.id)
+        new_id = result.agent_id or task.resume_agent
+        self.store.update_task(task.id, status=TaskStatus.RUNNING, agent_id=new_id,
+                               agent_name=agent.name if agent is not None else None)
+        if new_id != task.resume_agent:
+            return DispatchEvent("warning", f"Follow-up #{task.id}: Claude Code started a copy "
+                                 f"({new_id}) instead of resuming {task.resume_agent}",
+                                 project.id)
+        name = agent.display_name if agent is not None else task.resume_agent
+        return DispatchEvent("success", f"Sent follow-up #{task.id} to {name}", project.id)

@@ -95,6 +95,16 @@ class TasksView(Vertical):
                               ("dur", "Duration", 9), ("error", "Error", 40)]:
             t.add_column(label, key=key, width=w)
 
+    @staticmethod
+    def _title(task: Task) -> Text:
+        t = Text()
+        if task.is_follow_up:
+            t.append("↻ ", style="bold")
+        t.append(redact(task.title))
+        if task.depends_on:
+            t.append(f"  after #{task.depends_on}", style="dim")
+        return t
+
     @property
     def selected_task_id(self) -> int | None:
         t = self.query_one(DataTable)
@@ -126,7 +136,7 @@ class TasksView(Vertical):
             if x.started_at:
                 dur = (x.finished_at or now) - x.started_at
             t.add_row(str(x.id), PRIORITY_LABELS.get(x.priority, str(x.priority)),
-                      p.name if p else "?", redact(x.title), styler.task_status(x.status),
+                      p.name if p else "?", self._title(x), styler.task_status(x.status),
                       x.agent_name or "—", str(x.attempts), ago(x.created_at, now),
                       duration(dur) if dur is not None else "—",
                       Text(redact(x.error or ""), style="red"), key=str(x.id))

@@ -233,6 +233,22 @@ class DemoBackend:
         self._sims[sim.id] = sim
         return CommandResult(True, f"backgrounded · {sim.id} · {spec.name}", sim.id)
 
+    async def follow_up(self, session_id: str, prompt: str, *, cwd: str,
+                        env: dict[str, str]) -> CommandResult:
+        await asyncio.sleep(0.1)
+        sim = next((s for s in self._sims.values() if s.session_id == session_id), None)
+        if sim is None:
+            return CommandResult(False, f"No conversation found with session ID: {session_id}")
+        if sim.state in ("working", "blocked"):
+            return CommandResult(False, "session is busy")
+        sim.state, sim.status, sim.waiting_for = "working", "busy", None
+        sim.scenario, sim.step = "ok", max(0, len(_LOG_SCRIPT) - 4)
+        sim.started = time.time()  # like the real CLI, a woken session restarts its clock
+        sim.next_at = time.time() + self._delay()
+        sim.log.append(f"❯ {prompt[:120]}")
+        return CommandResult(True, f"note: woke session {sim.id}\nbackgrounded · {sim.id} · "
+                                   f"{sim.name}", sim.id)
+
     def _find(self, agent_id: str) -> _Sim | None:
         for s in self._sims.values():
             if s.id == agent_id or s.name == agent_id:

@@ -40,7 +40,43 @@ def main(argv):
         if os.environ.get("FAKE_CLAUDE_BROKEN"):
             print("not json")
             return 0
-        print(json.dumps(state["sessions"], indent=2))
+        # FAKE_CLAUDE_SLOW_STOP: like the real CLI, a stopped session's process
+        # lingers for a few listings before it disappears.
+        changed = False
+        for s in state["sessions"]:
+            if s.get("exiting_polls"):
+                s["exiting_polls"] -= 1
+                if s["exiting_polls"] == 0:
+                    s.pop("pid", None)
+                    s.pop("status", None)
+                    s.pop("exiting_polls")
+                changed = True
+        if changed:
+            save(state)
+        print(json.dumps([{k: v for k, v in s.items() if k != "exiting_polls"}
+                          for s in state["sessions"]], indent=2))
+        return 0
+    if argv[:2] == ["--bg", "--resume"]:
+        sid, prompt = argv[2], argv[-1]
+        s = next((x for x in state["sessions"] if x.get("sessionId") == sid), None)
+        if s is None:
+            print(f"No conversation found with session ID: {sid}", file=sys.stderr)
+            return 1
+        if "pid" in s:  # process alive: the real CLI starts a copy
+            new = dict(s, id=uuid.uuid4().hex[:8], sessionId=str(uuid.uuid4()),
+                       state="working", status="busy", startedAt=int(time.time() * 1000))
+            new.pop("name", None)
+            state["sessions"].append(new)
+            save(state)
+            print(f"note: session {s['id']} is already running in the background, so this "
+                  f"started a copy as {new['id']}.")
+            print(f"backgrounded · {new['id']}")
+            return 0
+        s.update(state="working", status="busy", pid=4343,
+                 startedAt=int(time.time() * 1000), lastPrompt=prompt)
+        save(state)
+        print(f"note: woke session {s['id']} with its saved options (--name, --model).")
+        print(f"backgrounded · {s['id']} · {s.get('name', '')}")
         return 0
     if argv[:1] == ["--bg"]:
         if os.environ.get("FAKE_CLAUDE_UNTRUSTED"):
@@ -66,9 +102,14 @@ def main(argv):
                 if argv[0] == "logs":
                     print(f"Session {s['id']} · {s['name']}\nwork line\napi_key=sk-ant-abcdefghijklmnop")
                 elif argv[0] == "stop":
-                    s["state"] = "stopped"
-                    s.pop("pid", None)
-                    s.pop("status", None)
+                    lag = int(os.environ.get("FAKE_CLAUDE_SLOW_STOP", "0"))
+                    if s.get("state") != "done":
+                        s["state"] = "stopped"  # real CLI keeps "done" for finished ones
+                    if lag and "pid" in s:
+                        s["exiting_polls"] = lag
+                    else:
+                        s.pop("pid", None)
+                        s.pop("status", None)
                     print(f"stopped {s['id']}")
                 elif argv[0] == "respawn":
                     s["state"] = "working"

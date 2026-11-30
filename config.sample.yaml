@@ -4,6 +4,7 @@
 
 theme: catppuccin-mocha        # catppuccin-{mocha,macchiato,frappe,latte}, tokyo-night, nord, dracula, gruvbox, rose-pine
 refresh_interval: 2.0          # seconds between `claude agents --json --all` polls
+idle_refresh_interval: 10.0    # used while the terminal is unfocused or nothing is running/queued
 git_refresh_interval: 5.0      # seconds between git status refreshes per directory
 log_refresh_interval: 2.0      # seconds between `claude logs <id>` refreshes for the selected agent
 log_lines: 400                 # lines of log tail kept in the details panel
@@ -53,6 +54,7 @@ keybindings:
   new_task: a
   run_tests: x
   toggle_dispatch: z
+  follow_up: m
   refresh: ctrl+r
   view_dashboard: ctrl+1,1
   view_projects: ctrl+2,2

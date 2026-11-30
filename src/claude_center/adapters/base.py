@@ -46,6 +46,13 @@ class Backend(Protocol):
 
     async def launch(self, spec: LaunchSpec) -> CommandResult: ...
 
+    async def follow_up(self, session_id: str, prompt: str, *, cwd: str,
+                        env: dict[str, str]) -> CommandResult:
+        """Continue an existing session with a new prompt in the background.
+        The session's process must not be running (stop it first), otherwise
+        Claude Code starts a copy under a new id instead of resuming in place."""
+        ...
+
     async def logs(self, agent_id: str, env: dict[str, str]) -> CommandResult: ...
 
     async def stop(self, agent_id: str, env: dict[str, str]) -> CommandResult: ...

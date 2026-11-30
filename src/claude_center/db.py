@@ -78,6 +78,13 @@ MIGRATIONS: list[str] = [
     );
     CREATE TABLE kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
     """,
+    # v2: task chains + follow-up prompts to existing sessions
+    """
+    ALTER TABLE tasks ADD COLUMN depends_on INTEGER REFERENCES tasks(id) ON DELETE SET NULL;
+    ALTER TABLE tasks ADD COLUMN resume_session TEXT;
+    ALTER TABLE tasks ADD COLUMN resume_agent TEXT;
+    CREATE INDEX idx_tasks_depends ON tasks(depends_on);
+    """,
 ]
 
 DEFAULT_TEMPLATES = {
@@ -236,6 +243,9 @@ class Store:
             created_at=r["created_at"],
             started_at=r["started_at"],
             finished_at=r["finished_at"],
+            depends_on=r["depends_on"],
+            resume_session=r["resume_session"],
+            resume_agent=r["resume_agent"],
         )
 
     def add_task(
@@ -248,10 +258,14 @@ class Store:
         model: str | None = None,
         permission_mode: str | None = None,
         use_worktree: bool = False,
+        depends_on: int | None = None,
+        resume_session: str | None = None,
+        resume_agent: str | None = None,
     ) -> Task:
         cur = self.conn.execute(
             "INSERT INTO tasks(project_id, title, prompt, priority, model, permission_mode,"
-            " use_worktree, created_at) VALUES (?,?,?,?,?,?,?,?)",
+            " use_worktree, depends_on, resume_session, resume_agent, created_at)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             (
                 project_id,
                 title.strip() or prompt.strip()[:60],
@@ -260,6 +274,9 @@ class Store:
                 model,
                 permission_mode,
                 int(use_worktree),
+                depends_on,
+                resume_session,
+                resume_agent,
                 time.time(),
             ),
         )
@@ -287,20 +304,42 @@ class Store:
              "WHEN 'dispatching' THEN 1 WHEN 'queued' THEN 2 ELSE 3 END, priority, created_at"
         return [self._task(r) for r in self.conn.execute(q, vals).fetchall()]
 
-    def next_queued(self, exclude_projects: Iterable[int] = ()) -> Task | None:
-        ex = list(exclude_projects)
-        q = "SELECT * FROM tasks WHERE status = 'queued'"
+    def next_queued(self, exclude_projects: Iterable[int] = (),
+                    exclude_tasks: Iterable[int] = ()) -> Task | None:
+        """Highest-priority queued task whose dependency (if any) has completed."""
+        ex, ext = list(exclude_projects), list(exclude_tasks)
+        q = ("SELECT * FROM tasks t WHERE status = 'queued' AND (t.depends_on IS NULL OR"
+             " EXISTS (SELECT 1 FROM tasks d WHERE d.id = t.depends_on"
+             " AND d.status = 'completed'))")
         if ex:
             q += f" AND project_id NOT IN ({','.join('?' * len(ex))})"
+        if ext:
+            q += f" AND id NOT IN ({','.join('?' * len(ext))})"
         q += " ORDER BY priority, created_at LIMIT 1"
-        r = self.conn.execute(q, ex).fetchone()
+        r = self.conn.execute(q, [*ex, *ext]).fetchone()
         return self._task(r) if r else None
+
+    def cancel_orphaned_dependents(self) -> list[Task]:
+        """Cancel queued tasks whose prerequisite failed or was cancelled."""
+        rows = self.conn.execute(
+            "SELECT t.* FROM tasks t JOIN tasks d ON d.id = t.depends_on"
+            " WHERE t.status = 'queued' AND d.status IN ('failed', 'cancelled')"
+        ).fetchall()
+        out = []
+        now = time.time()
+        for r in rows:
+            self.conn.execute(
+                "UPDATE tasks SET status = 'cancelled', finished_at = ?, error = ?"
+                " WHERE id = ? AND status = 'queued'",
+                (now, f"prerequisite task #{r['depends_on']} did not complete", r["id"]))
+            out.append(self._task(r))
+        return out
 
     def update_task(self, task_id: int, **fields) -> None:
         allowed = {
             "status", "agent_id", "agent_name", "error", "started_at", "finished_at",
             "attempts", "priority", "title", "prompt", "model", "permission_mode",
-            "use_worktree",
+            "use_worktree", "depends_on",
         }
         sets, vals = [], []
         for key, value in fields.items():

@@ -168,7 +168,25 @@ def test_store_migration_idempotent(tmp_path):
     path = tmp_path / "m.db"
     Store(path).close()
     s = Store(path)  # reopen must not re-run migrations
-    assert s.conn.execute("PRAGMA user_version").fetchone()[0] == 1
+    from claude_center.db import MIGRATIONS
+    assert s.conn.execute("PRAGMA user_version").fetchone()[0] == len(MIGRATIONS)
+    s.close()
+
+
+def test_upgrade_v1_database_keeps_tasks(tmp_path):
+    """A database created by v0.1.0 (schema v1) upgrades in place."""
+    import sqlite3
+    from claude_center.db import MIGRATIONS, Store
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    conn.executescript(MIGRATIONS[0] + "\nPRAGMA user_version = 1;")
+    conn.execute("INSERT INTO projects(name, path, created_at) VALUES ('p', '/x', 0)")
+    conn.execute("INSERT INTO tasks(project_id, title, prompt, created_at) VALUES (1,'t','do',0)")
+    conn.commit()
+    conn.close()
+    s = Store(path)
+    t = s.list_tasks()[0]
+    assert t.title == "t" and t.depends_on is None and not t.is_follow_up
     s.close()
 
 

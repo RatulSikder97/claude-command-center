@@ -59,6 +59,7 @@ class AgentRequest:
     permission_mode: str
     use_worktree: bool
     queue_only: bool
+    depends_on: int | None = None
 
 
 class AgentForm(ModalScreen[AgentRequest | None]):
@@ -69,8 +70,9 @@ class AgentForm(ModalScreen[AgentRequest | None]):
 
     def __init__(self, projects: list[Project], *, project_id: int | None,
                  templates: list[Template], queue_only: bool, default_model: str | None,
-                 default_mode: str) -> None:
+                 default_mode: str, open_tasks: list[tuple[str, int]] | None = None) -> None:
         super().__init__()
+        self.open_tasks = open_tasks or []
         self.projects = projects
         self.project_id = project_id
         self.templates = templates
@@ -111,6 +113,10 @@ class AgentForm(ModalScreen[AgentRequest | None]):
                     yield Select([(v, k) for k, v in PRIORITY_LABELS.items()],
                                  value=1 if not self.queue_only else 3,
                                  allow_blank=False, id="priority")
+            yield Label("Run after (optional): starts only when that task completes; "
+                        "cancelled if it fails", classes="field-label")
+            yield Select(self.open_tasks, prompt="no prerequisite", id="after",
+                         disabled=not self.open_tasks)
             with Horizontal(classes="row"):
                 yield Checkbox("Isolate in git worktree", id="worktree")
                 yield Checkbox("Queue instead of launching now", value=self.queue_only,
@@ -166,7 +172,57 @@ class AgentForm(ModalScreen[AgentRequest | None]):
             permission_mode=str(self.query_one("#mode", Select).value),
             use_worktree=self.query_one("#worktree", Checkbox).value,
             queue_only=self.query_one("#queue", Checkbox).value,
+            depends_on=(None if self.query_one("#after", Select).value is Select.NULL
+                        else int(self.query_one("#after", Select).value)),  # type: ignore[arg-type]  # task id
         ))
+
+
+class FollowUpForm(ModalScreen[str | None]):
+    """Send a new instruction to a finished session (`claude --bg --resume`)."""
+
+    BINDINGS = [Binding("escape", "dismiss(None)", "Cancel"),
+                Binding("ctrl+s", "submit", "Send")]
+
+    def __init__(self, agent_name: str, project_name: str, last_task: str | None,
+                 will_stop: bool) -> None:
+        super().__init__()
+        self.agent_name, self.project_name = agent_name, project_name
+        self.last_task, self.will_stop = last_task, will_stop
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="dialog"):
+            yield Label(f"Follow up · {self.agent_name}", classes="dialog-title")
+            info = f"Project: {self.project_name}"
+            if self.last_task:
+                info += f"\nLast task: {self.last_task}"
+            info += ("\nThe session continues its conversation in the background "
+                     "(`claude --bg --resume`).")
+            if self.will_stop:
+                info += ("\nIts finished process is stopped first so it resumes in place "
+                         "instead of forking a copy; the conversation is kept.")
+            yield Static(Text(info, style="dim"))
+            yield Label("Prompt", classes="field-label")
+            yield TextArea(id="prompt", soft_wrap=True, show_line_numbers=False)
+            yield Static("", id="form-error", classes="error-text")
+            with Horizontal(classes="dialog-buttons"):
+                yield Button("Cancel", id="cancel")
+                yield Button("Send  ⌃S", id="submit", variant="primary")
+
+    def on_mount(self) -> None:
+        self.query_one("#prompt", TextArea).focus()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "submit":
+            self.action_submit()
+        else:
+            self.dismiss(None)
+
+    def action_submit(self) -> None:
+        prompt = self.query_one("#prompt", TextArea).text.strip()
+        if not prompt:
+            self.query_one("#form-error", Static).update("Prompt is required.")
+            return
+        self.dismiss(prompt)
 
 
 # ----------------------------------------------------------- project form
@@ -326,6 +382,7 @@ HELP_TEXT = {
     "new_task": "Queue a task for a project",
     "run_tests": "Run the project's test command",
     "toggle_dispatch": "Pause / resume task dispatch",
+    "follow_up": "Follow up: send a new prompt to a finished agent",
     "refresh": "Refresh now",
     "view_dashboard": "Dashboard",
     "view_projects": "Projects",

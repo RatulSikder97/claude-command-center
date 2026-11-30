@@ -253,3 +253,120 @@ async def test_settings_keep_custom_theme_and_clamp(demo_app):
         s = demo_app.query_one("#settings").collect()
         assert s.theme == "monokai"
         assert s.refresh_interval <= 300
+
+
+# ------------------------------------------------- v0.2: follow-ups, chains, polling
+def _select(app, predicate):
+    table = app.query_one("#agents", AgentTable)
+    agents = app._visible_agents()
+    target = next(a for a in agents if predicate(a))
+    table.move_cursor(row=[a.key for a in agents].index(target.key))
+    table.focus()
+    return target
+
+
+async def test_follow_up_refused_for_busy_agent(demo_app):
+    async with demo_app.run_test(size=SIZE) as pilot:
+        await settle(pilot, 2)
+        _select(demo_app, lambda a: a.controllable and a.status.is_active)
+        await settle(pilot, 1)
+        await pilot.press("m")
+        await settle(pilot, 1)
+        assert demo_app.screen is demo_app.screen_stack[0]  # no form for a busy agent
+
+
+async def test_follow_up_to_finished_agent_creates_resume_task(demo_app):
+    from claude_center.models import AgentStatus
+    async with demo_app.run_test(size=SIZE) as pilot:
+        await settle(pilot, 2)
+        agents = demo_app.snapshot.agents
+        target = next(a for a in agents if a.controllable and not a.status.is_active
+                      and a.project_id) if any(
+            a.controllable and not a.status.is_active for a in agents) else None
+        if target is None:  # make one finish deterministically
+            bg = next(a for a in agents if a.controllable)
+            await demo_app.backend.stop(bg.id, {})
+            demo_app.poll_now()
+            await settle(pilot, 3)
+        target = _select(demo_app, lambda a: a.controllable and not a.status.is_active)
+        await settle(pilot, 1)
+        await pilot.press("m")
+        await settle(pilot, 1)
+        assert demo_app.screen.__class__.__name__ == "FollowUpForm"
+        demo_app.screen.query_one("#prompt").text = "Now add a changelog entry"
+        await pilot.press("ctrl+s")
+        await settle(pilot, 5)
+        task = next(t for t in demo_app.store.list_tasks() if t.is_follow_up)
+        assert task.resume_session == target.session_id and task.resume_agent == target.id
+        assert task.status in (TaskStatus.RUNNING, TaskStatus.COMPLETED, TaskStatus.BLOCKED,
+                               TaskStatus.FAILED)
+        assert demo_app.snapshot.find(target.id).status is not AgentStatus.STOPPED or \
+            task.status is not TaskStatus.QUEUED
+
+
+async def test_run_after_queues_until_prerequisite_done(demo_app):
+    async with demo_app.run_test(size=SIZE) as pilot:
+        await settle(pilot, 2)
+        demo_app.settings.max_concurrent_agents = 50
+        demo_app.settings.dispatch_paused = True  # keep the prerequisite queued
+        prereq = demo_app.store.add_task(demo_app.projects[0].id, "Refactor first", "refactor")
+        await pilot.press("n")
+        await settle(pilot, 1)
+        form = demo_app.screen
+        form.query_one("#prompt").text = "Write docs for the change"
+        form.query_one("#after").value = prereq.id
+        await pilot.press("ctrl+s")
+        await settle(pilot, 3)
+        task = next(t for t in demo_app.store.list_tasks() if t.prompt == "Write docs for the change")
+        assert task.depends_on == prereq.id
+        assert task.status is TaskStatus.QUEUED  # "Launch now" still waits for #prereq
+        assert demo_app.store.next_queued().id == prereq.id
+
+
+def test_poll_due_policy():
+    from claude_center.services.monitor import poll_due
+    assert poll_due(10.0, 7.9, base=2, idle_interval=10, idle=False)
+    assert not poll_due(10.0, 7.9, base=2, idle_interval=10, idle=True)
+    assert poll_due(20.0, 10.0, base=2, idle_interval=10, idle=True)
+    # idle never polls faster than the base interval
+    assert not poll_due(20.0, 17.0, base=5, idle_interval=1, idle=True)
+    assert poll_due(22.0, 17.0, base=5, idle_interval=1, idle=True)
+
+
+async def test_blur_slows_polling_and_focus_refreshes(demo_app):
+    async with demo_app.run_test(size=SIZE) as pilot:
+        await settle(pilot, 2)
+        demo_app.on_app_blur()
+        assert demo_app._is_idle()
+        last = demo_app._last_poll
+        demo_app._poll_tick()  # base interval passed, but idle interval hasn't
+        assert demo_app._last_poll == last
+        demo_app.on_app_focus()
+        assert demo_app._last_poll > last or demo_app._polling
+
+
+# ------------------------------------------------- responsive agent table
+def test_fit_columns_priority_and_growth():
+    from claude_center.ui.widgets.agent_table import COMPACT, fit_columns
+    narrow = [k for k, _, _ in fit_columns(COMPACT, 50)]
+    assert narrow[:3] == ["st", "agent", "status"] and "model" not in narrow
+    wide = fit_columns(COMPACT, 400)
+    assert [k for k, _, _ in wide] == [k for k, _, _ in COMPACT]
+    agent_w = dict((k, w) for k, _, w in wide)["agent"]
+    assert agent_w > dict((k, w) for k, _, w in COMPACT)["agent"]  # spare width used
+    for width in (40, 60, 80, 100, 120):
+        cols = fit_columns(COMPACT, width)
+        used = sum(w + 2 for k, _, w in cols)
+        assert used <= width or {k for k, _, _ in cols} <= {"st", "agent", "status"}
+
+
+@pytest.mark.parametrize("size", [(110, 36), (150, 40), (200, 50)])
+async def test_agent_table_fits_without_horizontal_scroll(demo_app, size):
+    async with demo_app.run_test(size=size) as pilot:
+        await settle(pilot, 3)
+        table = demo_app.query_one("#agents", AgentTable)
+        assert table.row_count >= 6
+        assert table.virtual_size.width <= table.scrollable_content_region.width + 1, (
+            f"table {table.virtual_size.width} > visible {table.scrollable_content_region.width}")
+        keys = [k for k, _, _ in table._cols]
+        assert keys[:3] == ["st", "agent", "status"]

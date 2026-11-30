@@ -67,8 +67,9 @@ Screen {
 }
 
 #details {
-    width: 52;
+    width: 36%;
     min-width: 40;
+    max-width: 64;
     border: round $panel-lighten-2;
 }
 #details:focus-within {

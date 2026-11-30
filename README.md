@@ -25,7 +25,9 @@ know which, because each one lives in a different terminal tab.
 
 - 🟠 **See who needs you.** Agents waiting on a permission prompt or your input sort to the top and trigger a notification.
 - ⏎ **Jump in instantly.** `Enter` attaches to the agent's real Claude Code session; `←` brings you back.
+- ↻ **Follow up without attaching.** Press `m` on a finished agent, type the next instruction, and it continues the same conversation in the background.
 - 📋 **Queue work.** Per-project task queues with priorities, templates and a concurrency cap. The dispatcher starts agents as slots free up.
+- ⛓ **Chain tasks.** "Run B after A" starts B only once A completes; if A fails, B is cancelled.
 - 🌳 **No collisions.** A second agent in the same repo automatically gets its own git worktree.
 - 🏢 **Office ≠ personal.** Per-environment `CLAUDE_CONFIG_DIR` keeps your accounts and projects separate.
 - 🔒 **Safe by design.** It never passes bypass flags or approves anything for you, and it redacts secrets from logs and diffs.
@@ -82,7 +84,8 @@ claude-center add-project ~/code/side-project
 | `s` | Stop (asks first) | `r` | Restart (`claude respawn`) |
 | `f` `/` | Filter | `t` | Pin project |
 | `p` | Add project | `x` | Run project tests |
-| `z` | Pause / resume dispatch | `Ctrl+P` | Command palette |
+| `m` | Follow up on a finished agent | `z` | Pause / resume dispatch |
+| `Ctrl+P` | Command palette | | |
 | `1`–`5` | Dashboard · Projects · Sessions · Tasks · Settings | `?` | Help |
 
 Every key can be rebound in `~/.config/claude-center/config.yaml`.
@@ -117,6 +120,7 @@ Enter ──► claude attach <id>   (TUI suspends, you talk to Claude, ← retu
 |---|---|
 | Discover / monitor | `claude agents --json --all` (polled, single-flight) |
 | Launch | `claude --bg --name … [--model] [--permission-mode] [--worktree] [--append-system-prompt] <prompt>`, run in the project's directory |
+| Follow up | `claude stop <id>`, then wait for the process to exit, then `claude --bg --resume <session> <prompt>`. Resuming a live session would fork a copy, so it continues in place instead. |
 | Logs | `claude logs <id>`, replayed through a VT emulator so it reads like the terminal |
 | Control | `claude stop` / `respawn` / `rm <id>`, each with a confirmation dialog |
 
