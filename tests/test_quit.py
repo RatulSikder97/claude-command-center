@@ -80,3 +80,37 @@ def test_real_process_quits_and_restores_terminal(keys):
     assert b"Command Center" in out, "app never rendered"
     assert status == 0, f"did not exit cleanly (status={status})"
     assert b"\x1b[?1049l" in out, "alternate screen was not restored"
+
+
+async def test_handlers_are_noops_during_shutdown(tmp_path, store):
+    """Regression (CI, macOS/3.12): a RowHighlighted queued before quit was
+    handled after widgets were removed -> NoMatches('#views') traceback."""
+    from types import SimpleNamespace
+
+    from claude_center.adapters.demo import DemoBackend, ensure_demo_workspace
+    from claude_center.config import Settings
+    from claude_center.ui.widgets.sidebar import ALL
+
+    ws = ensure_demo_workspace(tmp_path / "ws")
+    for name, group, path in ws:
+        store.add_project(name, path, group)
+    app = CommandCenterApp(Settings(refresh_interval=0.5), store, DemoBackend(ws),
+                           config_path=tmp_path / "c.yaml", demo=True)
+    async with app.run_test(size=(150, 40)) as pilot:
+        await pilot.pause(1)
+        # remove the widgets the handlers query, then mark teardown in progress
+        await app.query_one("#views").remove()
+        app._running = False
+        try:
+            app._agent_highlighted()
+            app._update_details()
+            app._filter_submitted()
+            app._filter_changed(SimpleNamespace(value="x"))
+            app._scope_changed(SimpleNamespace(scope=ALL))
+            app.on_tabbed_content_tab_activated(SimpleNamespace(pane=SimpleNamespace(id="tab-logs")))
+            app._agent_attach_requested(SimpleNamespace(via_keyboard=True))
+            app._poll_tick()
+            app.on_app_focus()
+        finally:
+            app._running = True
+        app.exit()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import os
 import subprocess
 import time
@@ -41,6 +42,21 @@ from .widgets.header import CenterHeader
 from .widgets.sidebar import ALL, ProjectSidebar, Scope
 
 VIEWS = ("dashboard", "projects", "sessions", "tasks", "settings")
+
+
+def _while_alive(handler):
+    """Skip a UI handler once shutdown has begun.
+
+    Textual can still deliver queued events (row highlighted, tab activated,
+    focus…) while it is removing widgets; a handler that queries the DOM then
+    raises NoMatches and the app exits with a traceback.
+    """
+    @functools.wraps(handler)
+    def wrapper(self, *args, **kwargs):
+        if not self._ui_alive():
+            return None
+        return handler(self, *args, **kwargs)
+    return wrapper
 
 _DESCRIPTIONS = {
     "new_agent": ("New agent", True), "add_project": ("Add project", True),
@@ -170,11 +186,13 @@ class CommandCenterApp(App):
         has_queued = any(t.status is TaskStatus.QUEUED for t in self.tasks)
         return not (has_queued and not self.settings.dispatch_paused)
 
+    @_while_alive
     def _poll_tick(self) -> None:
         if poll_due(time.time(), self._last_poll, base=self.settings.refresh_interval,
                     idle_interval=self.settings.idle_refresh_interval, idle=self._is_idle()):
             self.poll_now()
 
+    @_while_alive
     def on_app_focus(self) -> None:
         self._focused = True
         self.poll_now()  # catch up immediately when the user comes back
@@ -193,6 +211,7 @@ class CommandCenterApp(App):
             self.query_one(CenterHeader).backend = (
                 "simulated agents" if self.backend.is_demo else f"Claude Code {v or '?'}")
 
+    @_while_alive
     def _on_theme_changed(self, theme) -> None:
         self.styler.set_theme(theme.name)
         self.settings.theme = theme.name
@@ -352,6 +371,7 @@ class CommandCenterApp(App):
                 paused=self.settings.dispatch_paused,
                 max_agents=self.settings.max_concurrent_agents)
 
+    @_while_alive
     def _update_details(self) -> None:
         agent = self.selected_agent
         details = self.query_one(AgentDetails)
@@ -438,25 +458,30 @@ class CommandCenterApp(App):
 
     # ------------------------------------------------------------ events
     @on(ProjectSidebar.ScopeChanged)
+    @_while_alive
     def _scope_changed(self, event: ProjectSidebar.ScopeChanged) -> None:
         self.scope = event.scope
         self._render_all()
 
     @on(Input.Changed, "#agent-filter")
+    @_while_alive
     def _filter_changed(self, event: Input.Changed) -> None:
         self.filter_text = event.value.strip()
         self._render_all()
 
     @on(Input.Submitted, "#agent-filter")
+    @_while_alive
     def _filter_submitted(self) -> None:
         self.query_one("#agents", AgentTable).focus()
 
     @on(DataTable.RowHighlighted, "#agents")
+    @_while_alive
     def _agent_highlighted(self) -> None:
         self._update_details()
         self._refresh_selected_logs()
 
     @on(AgentTable.AttachRequested)
+    @_while_alive
     def _agent_attach_requested(self, event: AgentTable.AttachRequested) -> None:
         # Enter on the table (only while Enter is the attach key) or double-click.
         # A single click never attaches: it only moves the cursor.
@@ -465,6 +490,7 @@ class CommandCenterApp(App):
             return
         self.action_attach()
 
+    @_while_alive
     def on_tabbed_content_tab_activated(self, event) -> None:
         if getattr(event.pane, "id", None) == "tab-logs":
             self._refresh_selected_logs(force=True)
