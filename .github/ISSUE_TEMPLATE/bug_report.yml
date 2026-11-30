@@ -1,0 +1,29 @@
+name: Bug report
+description: Something doesn't work as expected
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: "`claude-center doctor` output"
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: terminal
+    attributes:
+      label: Terminal + OS
+      placeholder: "iTerm2 3.5 on macOS 15 / WezTerm on Ubuntu 24.04"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant activity-feed lines or tracebacks
+      description: Please check that nothing sensitive is included.
+      render: text

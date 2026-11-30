@@ -1,0 +1,19 @@
+name: Feature request
+description: Suggest an idea
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to happen?
+  - type: textarea
+    id: cli
+    attributes:
+      label: Claude Code CLI support
+      description: Is the data/command this needs exposed by the `claude` CLI? (claude-center only uses public CLI commands.)

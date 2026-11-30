@@ -1,0 +1,63 @@
+# Claude Command Center — sample configuration
+# Copy to ~/.config/claude-center/config.yaml (or run `claude-center init-config`).
+# Every key is optional; omitted keys use the defaults shown here.
+
+theme: catppuccin-mocha        # catppuccin-{mocha,macchiato,frappe,latte}, tokyo-night, nord, dracula, gruvbox, rose-pine
+refresh_interval: 2.0          # seconds between `claude agents --json --all` polls
+git_refresh_interval: 5.0      # seconds between git status refreshes per directory
+log_refresh_interval: 2.0      # seconds between `claude logs <id>` refreshes for the selected agent
+log_lines: 400                 # lines of log tail kept in the details panel
+command_timeout: 15.0          # seconds before a CLI call is abandoned
+
+max_concurrent_agents: 4       # active background sessions before the dispatcher holds tasks
+dispatch_paused: false         # start with automatic task dispatch paused
+
+claude_binary: claude          # path or name of the Claude Code CLI
+default_model: null            # e.g. opus / sonnet; null = Claude Code's own default
+default_permission_mode: default   # default | plan | acceptEdits | auto  (bypass modes are refused)
+worktree_isolation: auto       # auto: isolate only when the repo already has an active agent
+                               # always: every dispatched agent gets its own git worktree
+                               # never: agents share the working tree
+show_interactive_sessions: true
+
+notifications:
+  toast: true                  # in-app toast on permission / input / completed / failed
+  bell: false                  # terminal bell
+  desktop: false               # macOS Notification Center / notify-send
+
+# Environments are applied to every `claude` invocation for projects that use
+# them. Point CLAUDE_CONFIG_DIR at a separate directory to keep an office
+# account fully isolated from a personal one.
+environments:
+  default:
+    env: {}
+  office:
+    env: {}
+    # env:
+    #   CLAUDE_CONFIG_DIR: ~/.claude-office
+  personal:
+    env: {}
+
+# Rebind any action. Comma-separated alternatives use Textual key names.
+keybindings:
+  new_agent: n
+  add_project: p
+  attach: enter
+  preview: space
+  logs: l
+  diff: d
+  stop: s
+  restart: r
+  search: f,slash
+  pin: t
+  new_task: a
+  run_tests: x
+  toggle_dispatch: z
+  refresh: ctrl+r
+  view_dashboard: ctrl+1,1
+  view_projects: ctrl+2,2
+  view_sessions: ctrl+3,3
+  view_tasks: ctrl+4,4
+  view_settings: ctrl+5,5
+  help: question_mark
+  quit: q

@@ -1,0 +1,213 @@
+/* Claude Command Center — layout & look. Colours come from the active Textual
+   theme ($primary, $surface, …) so every theme stays coherent. */
+
+Screen {
+    background: $background;
+    layout: vertical;
+}
+
+#header {
+    height: 1;
+    background: $panel;
+    color: $foreground;
+}
+
+#views {
+    height: 1fr;
+}
+
+/* ----------------------------------------------------------- dashboard */
+#dashboard {
+    height: 1fr;
+}
+
+#sidebar {
+    width: 28;
+    min-width: 22;
+    border: round $panel-lighten-2;
+    border-title-color: $text-muted;
+    padding: 0;
+}
+#sidebar:focus-within {
+    border: round $primary;
+}
+#project-search {
+    border: none;
+    height: 1;
+    padding: 0 1;
+    background: $surface;
+    margin-bottom: 1;
+}
+#project-tree {
+    background: transparent;
+    overflow-x: hidden;
+    padding: 0 1;
+    scrollbar-size-vertical: 1;
+}
+
+#center {
+    width: 1fr;
+    min-width: 50;
+    border: round $panel-lighten-2;
+}
+#center:focus-within {
+    border: round $primary;
+}
+#agent-filter {
+    border: none;
+    height: 1;
+    padding: 0 1;
+    background: $surface;
+    margin-bottom: 1;
+}
+#agents {
+    height: 1fr;
+    background: transparent;
+    scrollbar-size-vertical: 1;
+}
+
+#details {
+    width: 52;
+    min-width: 40;
+    border: round $panel-lighten-2;
+}
+#details:focus-within {
+    border: round $primary;
+}
+#details-title {
+    height: 1;
+    background: $surface;
+    padding: 0 0;
+}
+#details-tabs {
+    height: 1fr;
+}
+#details-tabs TabPane {
+    padding: 0 1;
+}
+#log-view {
+    background: transparent;
+    scrollbar-size-vertical: 1;
+}
+
+/* Narrow terminals: details panel collapses first, then the sidebar. */
+Screen.-narrow #details { display: none; }
+Screen.-very-narrow #sidebar { display: none; }
+
+/* ----------------------------------------------------------- data tables */
+DataTable {
+    background: transparent;
+    scrollbar-size-horizontal: 1;
+}
+DataTable > .datatable--header {
+    background: $surface;
+    color: $text-muted;
+    text-style: bold;
+}
+DataTable > .datatable--cursor {
+    background: $primary 30%;
+    color: $foreground;
+    text-style: none;
+}
+DataTable:blur > .datatable--cursor {
+    background: $primary 12%;
+}
+
+/* ----------------------------------------------------------- other views */
+ProjectsView, SessionsView, TasksView {
+    border: round $panel-lighten-2;
+    height: 1fr;
+}
+.view-title {
+    height: 1;
+    background: $surface;
+    text-style: bold;
+    margin-bottom: 1;
+}
+SettingsView {
+    border: round $panel-lighten-2;
+    padding: 0 1;
+}
+.settings-form {
+    height: auto;
+    max-width: 90;
+    padding: 1 0;
+}
+.setting-row {
+    height: auto;
+    margin-bottom: 1;
+}
+.setting-label {
+    width: 36;
+    padding: 1 0 0 0;
+    color: $text-muted;
+}
+.setting-row Input, .setting-row Select {
+    width: 40;
+}
+
+/* ----------------------------------------------------------- bottom */
+#activity {
+    height: 6;
+    border-top: solid $panel-lighten-2;
+    background: $background;
+    padding: 0 1;
+    scrollbar-size-vertical: 1;
+}
+
+Footer {
+    background: $panel;
+}
+
+/* ----------------------------------------------------------- dialogs */
+ModalScreen {
+    align: center middle;
+    background: $background 60%;
+}
+.dialog {
+    width: 96;
+    max-width: 95%;
+    height: auto;
+    max-height: 92%;
+    border: round $primary;
+    background: $surface;
+    padding: 1 2;
+}
+.dialog.small { width: 64; }
+.dialog.wide { width: 110; height: 90%; }
+.dialog-title {
+    text-style: bold;
+    color: $primary;
+    margin-bottom: 1;
+    width: 100%;
+}
+.dialog-body { margin-bottom: 1; }
+.dialog-buttons {
+    height: auto;
+    align-horizontal: right;
+    margin-top: 1;
+}
+.dialog-buttons Button { margin-left: 1; }
+.field-label {
+    color: $text-muted;
+    margin-top: 1;
+}
+.row { height: auto; }
+.row > Vertical { height: auto; width: 1fr; margin-right: 1; }
+.row > Vertical.narrow { width: 24; }
+.row Checkbox { width: auto; margin-right: 2; }
+.dialog TextArea { height: 8; }
+.error-text { color: $error; height: auto; }
+.hint { color: $text-muted; height: 1; }
+
+.viewer {
+    width: 95%;
+    height: 92%;
+    border: round $primary;
+    background: $surface;
+    padding: 0 1;
+}
+#viewer-log { height: 1fr; background: $background; }
+
+.tpl-list { width: 30; height: 1fr; border-right: solid $panel-lighten-2; }
+TemplatesModal .dialog TextArea { height: 1fr; }

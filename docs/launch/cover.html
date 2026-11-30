@@ -1,0 +1,31 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;700;800&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+  html,body{margin:0;width:var(--w);height:var(--h);overflow:hidden;background:#11111b}
+  body{display:flex;align-items:center;gap:56px;padding:0 64px;box-sizing:border-box;
+       font-family:Inter,system-ui,sans-serif;color:#cdd6f4;
+       background:radial-gradient(1200px 600px at 85% 20%,#2a1f3d 0%,#11111b 60%)}
+  .copy{flex:0 0 40%}
+  .tag{font-family:'JetBrains Mono',monospace;color:#cba6f7;font-size:22px;letter-spacing:.04em}
+  h1{font-size:64px;line-height:1.02;margin:14px 0 18px;font-weight:800;color:#fff}
+  h1 span{color:#cba6f7}
+  p{font-size:25px;line-height:1.35;margin:0 0 26px;color:#bac2de}
+  .pills{display:flex;gap:10px;flex-wrap:wrap}
+  .pill{font-family:'JetBrains Mono',monospace;font-size:17px;padding:7px 13px;border-radius:999px;background:#1e1e2e;border:1px solid #313244}
+  .g{color:#a6e3a1}.o{color:#fab387}.y{color:#f9e2af}.b{color:#89b4fa}
+  .shot{flex:1;min-width:0}
+  .shot img{width:118%;border-radius:12px;box-shadow:0 30px 80px rgba(0,0,0,.6),0 0 0 1px #313244}
+</style></head>
+<body>
+  <div class="copy">
+    <div class="tag">◆ claude-center</div>
+    <h1>Mission control for <span>Claude Code</span> agents</h1>
+    <p>Run, watch and steer background agents across every project from one terminal.</p>
+    <div class="pills">
+      <span class="pill g">● running</span><span class="pill o">▲ needs you</span>
+      <span class="pill y">◐ waiting</span><span class="pill b">✓ done</span>
+    </div>
+  </div>
+  <div class="shot"><img src="../images/dashboard.png"></div>
+</body></html>
