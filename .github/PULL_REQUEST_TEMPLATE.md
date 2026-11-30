@@ -2,7 +2,7 @@
 
 ## How it was tested
 - [ ] `.venv/bin/pytest -q` passes
-- [ ] Tried it in `claude-center --demo` (and against a real CLI if it touches the adapter)
+- [ ] Tried it in `fleetdeck --demo` (and against a real CLI if it touches the adapter)
 
 ## Checklist
 - [ ] No new Claude Code CLI flags or JSON fields assumed without checking `claude --help` / docs

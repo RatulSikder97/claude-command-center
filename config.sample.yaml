@@ -1,5 +1,5 @@
-# Claude Command Center — sample configuration
-# Copy to ~/.config/claude-center/config.yaml (or run `claude-center init-config`).
+# FleetDeck — sample configuration
+# Copy to ~/.config/fleetdeck/config.yaml (or run `fleetdeck init-config`).
 # Every key is optional; omitted keys use the defaults shown here.
 
 theme: catppuccin-mocha        # catppuccin-{mocha,macchiato,frappe,latte}, tokyo-night, nord, dracula, gruvbox, rose-pine
@@ -20,6 +20,16 @@ worktree_isolation: auto       # auto: isolate only when the repo already has an
                                # always: every dispatched agent gets its own git worktree
                                # never: agents share the working tree
 show_interactive_sessions: true
+# accounts: leave out for automatic (default Claude login + ChatGPT via Codex if installed)
+# accounts:
+#   - {name: personal, provider: claude}
+#   - {name: work, provider: claude, home: ~/.claude-work}
+#   - {name: b, provider: claude, home: ~/.claude-b, token_keychain: claude-account-b}
+#   - {name: chatgpt, provider: codex}
+# active_account: personal
+codex_binary: codex
+sidebar_width: null          # panel widths in columns; set by dragging the dividers
+details_width: null
 
 notifications:
   toast: true                  # in-app toast on permission / input / completed / failed
@@ -55,6 +65,12 @@ keybindings:
   run_tests: x
   toggle_dispatch: z
   follow_up: m
+  terminal: ctrl+t
+  details_wider: right_square_bracket
+  details_narrower: left_square_bracket
+  sidebar_wider: right_curly_bracket
+  sidebar_narrower: left_curly_bracket
+  zoom_details: backslash
   refresh: ctrl+r
   view_dashboard: ctrl+1,1
   view_projects: ctrl+2,2

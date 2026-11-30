@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Start with `claude-center doctor`. It checks Python, git, the CLI and the
+Start with `fleetdeck doctor`. It checks Python, git, the CLI and the
 JSON listing for every configured environment, and the database.
 
 ### "Claude Code CLI 'claude' not found"
@@ -70,6 +70,27 @@ Settings → Notifications. Linux needs `notify-send`. Enable them with
 
 ### Reset everything
 ```bash
-rm -rf ~/.config/claude-center   # projects, tasks, history, settings
+rm -rf ~/.config/fleetdeck   # projects, tasks, history, settings
 ```
 This doesn't touch Claude Code's own data or any running agents.
+
+### A second Claude account shows "not signed in"
+If you signed it in with `claude setup-token` (a long-lived token rather than a
+stored login), store the token in the Keychain and point the account at it:
+```bash
+security add-generic-password -s claude-account-b -a "$USER" -w '<token>'
+```
+```yaml
+accounts:
+  - {name: b, provider: claude, home: ~/.claude-b, token_keychain: claude-account-b}
+```
+FleetDeck reads the item only at runtime and never stores the token.
+
+### Codex agents
+- Only runs started from FleetDeck appear; Codex has no machine-readable session list.
+- `codex exec` waits for stdin when it isn't closed; FleetDeck always closes it.
+  If you script Codex yourself, use `< /dev/null`.
+- Codex can't ask for approval in non-interactive mode. Plan mode runs it
+  read-only; other modes use `workspace-write`. Full access is never used.
+- Warnings like "Skill descriptions were shortened" or MCP auth errors come from
+  your own Codex config and don't stop the run.

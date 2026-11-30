@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from claude_center.db import Store
+from fleetdeck.db import Store
 
 HERE = Path(__file__).parent
 
@@ -15,13 +15,14 @@ HERE = Path(__file__).parent
 @pytest.fixture(autouse=True)
 def fast_stop_settle(monkeypatch):
     """The real settle delay (4 s) is for the live CLI; tests use the stub."""
-    import claude_center.services.dispatcher as dmod
+    import fleetdeck.services.dispatcher as dmod
     monkeypatch.setattr(dmod, "STOP_SETTLE_SECONDS", 0.0)
 
 
 @pytest.fixture(autouse=True)
 def isolated_home(tmp_path, monkeypatch):
-    monkeypatch.setenv("CLAUDE_CENTER_HOME", str(tmp_path / "home"))
+    monkeypatch.delenv("CLAUDE_CENTER_HOME", raising=False)
+    monkeypatch.setenv("FLEETDECK_HOME", str(tmp_path / "home"))
     return tmp_path / "home"
 
 

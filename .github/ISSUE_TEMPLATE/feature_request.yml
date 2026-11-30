@@ -16,4 +16,4 @@ body:
     id: cli
     attributes:
       label: Claude Code CLI support
-      description: Is the data/command this needs exposed by the `claude` CLI? (claude-center only uses public CLI commands.)
+      description: Is the data/command this needs exposed by the `claude` CLI? (fleetdeck only uses public CLI commands.)

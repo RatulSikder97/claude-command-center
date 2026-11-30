@@ -4,24 +4,24 @@ import time
 
 import pytest
 
-from claude_center.adapters.base import LaunchSpec
-from claude_center.adapters.claude_cli import (
+from fleetdeck.adapters.base import LaunchSpec
+from fleetdeck.adapters.claude_cli import (
     FORBIDDEN_FLAGS, ClaudeCLIBackend, build_launch_argv, parse_launch_id, parse_sessions,
 )
-from claude_center.adapters.base import BackendError
-from claude_center.config import Settings
-from claude_center.gitinfo import GitCache
-from claude_center.models import AgentStatus, TaskStatus
-from claude_center.services.dispatcher import Dispatcher
-from claude_center.services.monitor import Monitor, match_project
-from claude_center.services.notifier import notices_for
+from fleetdeck.adapters.base import BackendError
+from fleetdeck.config import Settings
+from fleetdeck.gitinfo import GitCache
+from fleetdeck.models import AgentStatus, TaskStatus
+from fleetdeck.services.dispatcher import Dispatcher
+from fleetdeck.services.monitor import Monitor, match_project
+from fleetdeck.services.notifier import notices_for
 
 REAL_SHAPE = [  # captured from Claude Code 2.1.332
     {"pid": 96587, "cwd": "/w/advent", "kind": "interactive", "startedAt": 1796013961619,
      "sessionId": "fa24fbaa-3eb9-4b06-b19c-de5c9e5a068e", "name": "advent-a7",
      "status": "busy"},
     {"id": "676a41e3", "cwd": "/w/center", "kind": "background", "startedAt": 1796015142567,
-     "sessionId": "676a41e3-64aa-4f51-a661-f9f92adffc4d", "name": "ccc-probe",
+     "sessionId": "676a41e3-64aa-4f51-a661-f9f92adffc4d", "name": "fleet-probe",
      "state": "done"},
 ]
 
@@ -48,7 +48,7 @@ def test_parse_sessions_real_shape():
 
 
 def test_parse_launch_id_real_output():
-    out = ("Starting background service…\nbackgrounded · 676a41e3 · ccc-probe\n"
+    out = ("Starting background service…\nbackgrounded · 676a41e3 · fleet-probe\n"
            "  claude agents             list sessions\n")
     assert parse_launch_id(out) == "676a41e3"
     assert parse_launch_id("Workspace not trusted.") is None
@@ -88,13 +88,13 @@ async def test_cli_backend_roundtrip(fake_claude, tmp_path):
     be = ClaudeCLIBackend(fake_claude.path)
     assert await be.version() == "2.1.332"
     assert await be.list_sessions({}) == []
-    res = await be.launch(LaunchSpec(cwd=str(tmp_path), prompt="hello", name="ccc-x",
+    res = await be.launch(LaunchSpec(cwd=str(tmp_path), prompt="hello", name="fleet-x",
                                      env={"CCC_TEST_MARKER": "office"}))
     assert res.ok and res.agent_id
     call = fake_claude.calls()[-1]
     assert call["cwd"] == str(tmp_path) and call["env_marker"] == "office"
     sessions = await be.list_sessions({})
-    assert sessions[0]["name"] == "ccc-x"
+    assert sessions[0]["name"] == "fleet-x"
     logs = await be.logs(res.agent_id, {})
     assert logs.ok and "work line" in logs.output
     assert (await be.stop(res.agent_id, {})).ok
@@ -126,11 +126,11 @@ async def test_monitor_enriches_and_tracks_transitions(fake_claude, store, tmp_p
     proj_dir = tmp_path / "proj"
     proj_dir.mkdir()
     proj = store.add_project("proj", str(proj_dir), "office")
-    store.record_launch("ccc-proj-t1", project_id=proj.id, model="opus",
+    store.record_launch("fleet-proj-t1", project_id=proj.id, model="opus",
                         permission_mode="plan", agent_id="aaaa1111")
     fake_claude.seed([
         {"id": "aaaa1111", "cwd": str(proj_dir), "kind": "background",
-         "startedAt": int(time.time() * 1000) - 5000, "name": "ccc-proj-t1",
+         "startedAt": int(time.time() * 1000) - 5000, "name": "fleet-proj-t1",
          "state": "working", "pid": 1, "status": "busy"},
         {"pid": 2, "cwd": "/elsewhere", "kind": "interactive",
          "startedAt": int(time.time() * 1000), "status": "idle"},
@@ -277,7 +277,7 @@ async def test_dispatcher_lost_session(fake_claude, store, tmp_path):
 
 
 async def test_demo_backend_contract(tmp_path, store):
-    from claude_center.adapters.demo import DemoBackend, ensure_demo_workspace
+    from fleetdeck.adapters.demo import DemoBackend, ensure_demo_workspace
     ws = ensure_demo_workspace(tmp_path / "demo")
     for name, group, path in ws:
         store.add_project(name, path, group)
@@ -321,7 +321,7 @@ def test_claim_task_is_exclusive(store, tmp_path):
 
 async def test_partial_env_failure_does_not_fail_tasks(fake_claude, store, tmp_path):
     """One environment erroring must not mark another environment's tasks lost."""
-    from claude_center.adapters.base import BackendError
+    from fleetdeck.adapters.base import BackendError
     settings = Settings()
     real = ClaudeCLIBackend(fake_claude.path)
 
@@ -360,9 +360,9 @@ async def test_old_session_with_same_name_not_bound(fake_claude, store, tmp_path
     p = store.add_project("p", str(d))
     t = store.add_task(p.id, "t", "work")
     store.claim_task(t.id)
-    store.update_task(t.id, status=TaskStatus.RUNNING, agent_name="ccc-p-t1-abcd")
+    store.update_task(t.id, status=TaskStatus.RUNNING, agent_name="fleet-p-t1-abcd")
     fake_claude.seed([{"id": "old00001", "cwd": str(d), "kind": "background",
-                       "startedAt": int((time.time() - 7200) * 1000), "name": "ccc-p-t1-abcd",
+                       "startedAt": int((time.time() - 7200) * 1000), "name": "fleet-p-t1-abcd",
                        "state": "done"}])
     await Dispatcher(store, be, settings).tick(await make_monitor(be, store, settings).poll())
     assert store.get_task(t.id).status is TaskStatus.RUNNING
@@ -374,20 +374,30 @@ def test_activity_is_redacted_at_rest(store):
 
 
 async def test_demo_seeded_tasks_are_linked(tmp_path, store):
-    from claude_center.adapters.demo import (
-        INITIAL_SESSIONS, DemoBackend, ensure_demo_workspace, seed_demo_tasks)
+    from fleetdeck.adapters.demo import (
+        CODEX_SESSIONS, INITIAL_SESSIONS, WORK_SESSIONS, demo_fleet, ensure_demo_workspace,
+        seed_demo_tasks)
     ws = ensure_demo_workspace(tmp_path / "demo")
     for name, group, path in ws:
         store.add_project(name, path, group)
     seed_demo_tasks(store, ws)
-    assert len(store.list_tasks()) == len(INITIAL_SESSIONS)
-    snap = await make_monitor(DemoBackend(ws, seed=1), store).poll()
+    total = len(INITIAL_SESSIONS) + len(WORK_SESSIONS) + len(CODEX_SESSIONS)
+    assert len(store.list_tasks()) == total
+    fleet = demo_fleet(ws, seed=1)
+    mon = Monitor(fleet.active.backend, projects=store.list_projects, launches=store.launches,
+                  environments=lambda: [{}], git=GitCache(), members=lambda: list(fleet))
+    snap = await mon.poll()
     linked = [a for a in snap.agents if a.task_id]
-    assert len(linked) == len(INITIAL_SESSIONS) and all(a.model for a in linked)
+    assert len(linked) == total and all(a.model for a in linked)
+    by_account = {a.account for a in snap.agents}
+    assert by_account == {"claude", "work", "chatgpt"}
+    codex = [a for a in snap.agents if a.account == "chatgpt"]
+    assert codex and all(a.provider == "codex" and a.usage for a in codex)
+    assert len({a.key for a in snap.agents}) == len(snap.agents)  # keys unique across accounts
 
 
 # ------------------------------------------------- v0.2: follow-ups and chains
-def _session(d, sid_short, *, state, alive, started_offset=0, name="ccc-p-t1-ab12"):
+def _session(d, sid_short, *, state, alive, started_offset=0, name="fleet-p-t1-ab12"):
     import uuid as _uuid
     rec = {"id": sid_short, "cwd": str(d), "kind": "background",
            "startedAt": int((time.time() + started_offset) * 1000),
@@ -398,7 +408,7 @@ def _session(d, sid_short, *, state, alive, started_offset=0, name="ccc-p-t1-ab1
 
 
 def test_follow_up_argv_is_validated():
-    from claude_center.adapters.claude_cli import build_follow_up_argv, parse_copy_id
+    from fleetdeck.adapters.claude_cli import build_follow_up_argv, parse_copy_id
     sid = "d391e7d6-ada3-40ab-b3d2-11fd28e2d9b9"
     argv = build_follow_up_argv("claude", sid, "-now add tests")
     assert argv == ["claude", "--bg", "--resume", sid, "Task: -now add tests"]
@@ -446,8 +456,8 @@ async def test_follow_up_stops_live_session_then_resumes_in_place(fake_claude, s
 async def test_stale_done_row_does_not_complete_follow_up(store, tmp_path):
     """Before the woken session is listed, its previous 'done' turn (older
     startedAt) must not be mistaken for the follow-up finishing."""
-    from claude_center.models import Agent, AgentStatus
-    from claude_center.services.monitor import Snapshot
+    from fleetdeck.models import Agent, AgentStatus
+    from fleetdeck.services.monitor import Snapshot
     p = store.add_project("p", str(tmp_path))
     t = store.add_task(p.id, "f", "x", resume_session="s", resume_agent="aaaa0001")
     store.claim_task(t.id)
@@ -534,7 +544,7 @@ def test_deleting_prerequisite_unblocks_dependent(store, tmp_path):
 
 
 async def test_demo_backend_follow_up(tmp_path, store):
-    from claude_center.adapters.demo import DemoBackend, ensure_demo_workspace
+    from fleetdeck.adapters.demo import DemoBackend, ensure_demo_workspace
     ws = ensure_demo_workspace(tmp_path / "demo")
     be = DemoBackend(ws, seed=1)
     rec = next(r for r in await be.list_sessions({}) if r.get("state") == "done"
@@ -549,7 +559,7 @@ async def test_follow_up_waits_for_stopped_process_to_exit(fake_claude, store, t
                                                           monkeypatch):
     """Regression (found against the real CLI): `claude stop` returns before the
     process exits, and resuming too early forks a copy."""
-    import claude_center.services.dispatcher as dmod
+    import fleetdeck.services.dispatcher as dmod
     monkeypatch.setattr(dmod, "STOP_POLL_SECONDS", 0.01)
     monkeypatch.setattr(dmod, "STOP_SETTLE_SECONDS", 0.01)
     monkeypatch.setenv("FAKE_CLAUDE_SLOW_STOP", "3")
@@ -572,7 +582,7 @@ async def test_follow_up_waits_for_stopped_process_to_exit(fake_claude, store, t
 
 async def test_follow_up_fails_cleanly_if_process_never_exits(fake_claude, store, tmp_path,
                                                              monkeypatch):
-    import claude_center.services.dispatcher as dmod
+    import fleetdeck.services.dispatcher as dmod
     monkeypatch.setattr(dmod, "STOP_POLL_SECONDS", 0.01)
     monkeypatch.setattr(dmod, "STOP_WAIT_SECONDS", 0.05)
     monkeypatch.setenv("FAKE_CLAUDE_SLOW_STOP", "1000")

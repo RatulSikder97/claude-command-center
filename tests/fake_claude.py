@@ -31,7 +31,9 @@ def save(state):
 def main(argv):
     with open(STATE + ".calls", "a") as f:
         f.write(json.dumps({"argv": argv, "cwd": os.getcwd(),
-                            "env_marker": os.environ.get("CCC_TEST_MARKER")}) + "\n")
+                            "env_marker": os.environ.get("CCC_TEST_MARKER"),
+                            "config_dir": os.environ.get("CLAUDE_CONFIG_DIR"),
+                            "has_token": bool(os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"))}) + "\n")
     state = load()
     if argv[:1] == ["--version"]:
         print("2.1.332 (Claude Code)")

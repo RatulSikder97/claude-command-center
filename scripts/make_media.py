@@ -9,18 +9,23 @@ shown is simulated demo data; nothing touches Claude Code.
 from __future__ import annotations
 
 import asyncio
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-from claude_center.adapters.demo import DemoBackend, ensure_demo_workspace, seed_demo_tasks
-from claude_center.config import Settings
-from claude_center.db import Store
-from claude_center.ui.app import CommandCenterApp
+from fleetdeck.adapters.demo import demo_fleet, ensure_demo_workspace, seed_demo_tasks
+from fleetdeck.config import Settings
+from fleetdeck.db import Store
+from fleetdeck.ui.app import CommandCenterApp
 
 OUT = Path(__file__).resolve().parent.parent / "docs" / "images"
+
+# Neutral shell for the Terminal tab: never put the author's own shell
+# config (prompt, banner, username) into published images.
+os.environ.update(SHELL="/bin/sh", ENV="", PS1="$ ", HOME=os.environ.get("HOME", "/tmp"))
 SIZE = (200, 46)
 
 
@@ -78,7 +83,7 @@ async def capture(tmp: Path) -> tuple[dict[str, Path], list[Path]]:
     store.add_task(by_name["data-pipeline"], "Speed up nightly ETL",
                    "Profile and speed up the nightly ETL job", priority=1)
     app = CommandCenterApp(Settings(refresh_interval=0.6), store,
-                           DemoBackend(ws, speed=2.5, seed=7),
+                           demo_fleet(ws, speed=2.5, seed=7),
                            config_path=tmp / "config.yaml", demo=True)
     shots: dict[str, Path] = {}
     frames: list[Path] = []
@@ -139,6 +144,20 @@ async def capture(tmp: Path) -> tuple[dict[str, Path], list[Path]]:
         await pilot.press("escape")
         app.query_one("#agent-filter").value = ""
         app.query_one("#agents").focus()
+        await wait()
+
+        # terminal tab: a real shell in the agent's directory
+        await pilot.press("ctrl+t")
+        await wait(3)
+        for ch in "git status -s && ls src\r":
+            await pilot.press({"\r": "enter", " ": "space", "&": "ampersand",
+                               "-": "minus"}.get(ch, ch))
+            if ch in " \r":
+                frame(1)
+        await wait(3)
+        frame(5)
+        shot("terminal")
+        await pilot.press("ctrl+right_square_bracket")
         await wait()
 
         # task queues

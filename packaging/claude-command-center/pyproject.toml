@@ -1,0 +1,25 @@
+# Transitional package: claude-command-center was renamed to fleetdeck.
+# Installing or upgrading it installs fleetdeck and keeps the old command.
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "claude-command-center"
+version = "0.3.0"
+description = "Renamed to fleetdeck: install `fleetdeck` instead. This package just installs it."
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+dependencies = ["fleetdeck>=0.3.0"]
+
+[project.urls]
+Homepage = "https://github.com/RatulSikder97/fleetdeck"
+
+[project.scripts]
+# pipx only exposes commands of the package you install, so declare them here
+claude-center = "fleetdeck.__main__:main"
+fleetdeck = "fleetdeck.__main__:main"
+
+[tool.hatch.build.targets.wheel]
+bypass-selection = true

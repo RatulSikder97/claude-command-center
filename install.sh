@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Install claude-center as an isolated CLI tool.
+# Install fleetdeck as an isolated CLI tool.
 # Prefers uv, falls back to pipx, then to a private venv in ~/.local/share.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CONFIG_HOME="${CLAUDE_CENTER_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/claude-center}"
+CONFIG_HOME="${FLEETDECK_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/fleetdeck}"
 
 say() { printf '\033[1;35m◆\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31m✗\033[0m %s\n' "$*" >&2; exit 1; }
@@ -28,13 +28,13 @@ elif command -v pipx >/dev/null 2>&1; then
   pipx install --force --python "$PY" "$HERE"
 else
   PY="$(find_python)" || die "Python 3.12+ is required (or install uv: https://docs.astral.sh/uv/)."
-  VENV="${XDG_DATA_HOME:-$HOME/.local/share}/claude-center/venv"
+  VENV="${XDG_DATA_HOME:-$HOME/.local/share}/fleetdeck/venv"
   say "Installing into $VENV…"
   "$PY" -m venv "$VENV"
   "$VENV/bin/pip" install --quiet --upgrade pip
   "$VENV/bin/pip" install --quiet "$HERE"
   mkdir -p "$HOME/.local/bin"
-  ln -sf "$VENV/bin/claude-center" "$HOME/.local/bin/claude-center"
+  ln -sf "$VENV/bin/fleetdeck" "$HOME/.local/bin/fleetdeck"
   case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) say "Add ~/.local/bin to your PATH." ;; esac
 fi
 
@@ -45,5 +45,5 @@ if [ ! -f "$CONFIG_HOME/config.yaml" ]; then
   say "Wrote $CONFIG_HOME/config.yaml"
 fi
 
-command -v claude >/dev/null 2>&1 || say "Claude Code CLI not found — try \`claude-center --demo\` meanwhile."
-say "Done. Run: claude-center doctor   then   claude-center"
+command -v claude >/dev/null 2>&1 || say "Claude Code CLI not found — try \`fleetdeck --demo\` meanwhile."
+say "Done. Run: fleetdeck doctor   then   fleetdeck"

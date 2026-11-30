@@ -14,10 +14,10 @@ against the real CLI, or need no CLI support at all.
 
 - [ ] **Review & PR**: for a finished worktree agent, diff its branch against the base and open a PR with `gh pr create`, always after confirmation and never merging
 - [ ] **Agent timeline**: state history per agent (how long it waited on each prompt)
-- [ ] **Compact layout** for terminals under 100 columns ([#1](https://github.com/RatulSikder97/claude-command-center/issues/1), good first issue)
-- [ ] **Per-project concurrency limit** ([#2](https://github.com/RatulSikder97/claude-command-center/issues/2), good first issue)
-- [ ] **Task history export** ([#3](https://github.com/RatulSikder97/claude-command-center/issues/3), good first issue)
-- [ ] **Homebrew tap**: `brew install claude-center`
+- [ ] **Compact layout** for terminals under 100 columns ([#1](https://github.com/RatulSikder97/fleetdeck/issues/1), good first issue)
+- [ ] **Per-project concurrency limit** ([#2](https://github.com/RatulSikder97/fleetdeck/issues/2), good first issue)
+- [ ] **Task history export** ([#3](https://github.com/RatulSikder97/fleetdeck/issues/3), good first issue)
+- [ ] **Homebrew tap**: `brew install fleetdeck`
 
 ## Not planned (and why)
 

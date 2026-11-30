@@ -1,16 +1,16 @@
 ---
 title: "I built mission control for Claude Code agents (and open-sourced it)"
 published: false
-description: "claude-center is a terminal dashboard that runs, watches and steers Claude Code background agents across all your projects. Here's why I built it and what I learned."
+description: "fleetdeck is a terminal dashboard that runs, watches and steers Claude Code background agents across all your projects. Here's why I built it and what I learned."
 tags: claude, ai, productivity, opensource
-cover_image: https://raw.githubusercontent.com/RatulSikder97/claude-command-center/main/docs/images/cover-devto.png
+cover_image: https://raw.githubusercontent.com/RatulSikder97/fleetdeck/main/docs/images/cover-devto.png
 canonical_url:
 ---
 
-![claude-center dashboard](https://raw.githubusercontent.com/RatulSikder97/claude-command-center/main/docs/images/demo.gif)
+![fleetdeck dashboard](https://raw.githubusercontent.com/RatulSikder97/fleetdeck/main/docs/images/demo.gif)
 
-**TL;DR:** `claude-center` is an open-source terminal dashboard for Claude Code. It shows every agent across all your projects in one place. It tells you which ones are waiting on *you*, lets you jump into any of them with one key, and queues up work so new agents start as others finish.
-`pipx install claude-command-center` → [GitHub](https://github.com/RatulSikder97/claude-command-center)
+**TL;DR:** `fleetdeck` is an open-source terminal dashboard for Claude Code. It shows every agent across all your projects in one place. It tells you which ones are waiting on *you*, lets you jump into any of them with one key, and queues up work so new agents start as others finish.
+`pipx install fleetdeck` → [GitHub](https://github.com/RatulSikder97/fleetdeck)
 
 ---
 
@@ -28,7 +28,7 @@ Claude Code recently added background sessions: `claude --bg`, `claude agents`, 
 
 ## What it looks like
 
-![Dashboard with a permission request](https://raw.githubusercontent.com/RatulSikder97/claude-command-center/main/docs/images/dashboard.png)
+![Dashboard with a permission request](https://raw.githubusercontent.com/RatulSikder97/fleetdeck/main/docs/images/dashboard.png)
 
 The screen has five areas:
 
@@ -48,12 +48,12 @@ When an agent hits a permission prompt it turns orange, floats to the top, and y
 **2. Peek without switching.**
 `Space` previews an agent's live output in the side panel. `d` opens the full git diff of its working tree, and `x` runs the project's test command.
 
-![Live logs](https://raw.githubusercontent.com/RatulSikder97/claude-command-center/main/docs/images/logs-panel.png)
+![Live logs](https://raw.githubusercontent.com/RatulSikder97/fleetdeck/main/docs/images/logs-panel.png)
 
 **3. Queue work instead of babysitting it.**
 Each project has a task queue with priorities and reusable prompt templates. A dispatcher starts agents as slots free up, capped at 4 concurrent by default, and you can pause it with `z`. If a second agent lands in a repo that already has one working, it automatically gets its **own git worktree**, so they don't trample each other's files.
 
-![Task queues](https://raw.githubusercontent.com/RatulSikder97/claude-command-center/main/docs/images/tasks.png)
+![Task queues](https://raw.githubusercontent.com/RatulSikder97/fleetdeck/main/docs/images/tasks.png)
 
 **4. Keep work and personal apart.**
 Projects belong to environments. Point the office environment at a different `CLAUDE_CONFIG_DIR` and those agents run under a different account.
@@ -61,7 +61,7 @@ Projects belong to environments. Point the office environment at a different `CL
 ## Design decisions I care about
 
 ### It never lies to you
-It's tempting to put progress bars and token counters on a dashboard like this. The CLI doesn't report those, so claude-center doesn't show them. Every status comes from fields `claude agents --json` actually returns (`state`, `status`, `waitingFor`). If something isn't known, the cell says `—`. The model column is only filled in for agents the dashboard launched itself, because only then does it know.
+It's tempting to put progress bars and token counters on a dashboard like this. The CLI doesn't report those, so fleetdeck doesn't show them. Every status comes from fields `claude agents --json` actually returns (`state`, `status`, `waitingFor`). If something isn't known, the cell says `—`. The model column is only filled in for agents the dashboard launched itself, because only then does it know.
 
 ### It never approves anything for you
 No `--dangerously-skip-permissions`, no bypass modes; the code refuses to build a command line containing them. Permission prompts are answered by you, inside Claude Code. The dashboard's job is to make sure you *notice* them.
@@ -89,15 +89,15 @@ Logs, diffs, errors and the activity history pass through a redactor. API keys, 
 ## Try it
 
 ```bash
-pipx install claude-command-center
-claude-center --demo     # simulated agents, touches nothing real
-claude-center            # your real agents
+pipx install fleetdeck
+fleetdeck --demo     # simulated agents, touches nothing real
+fleetdeck            # your real agents
 ```
 
 You need Claude Code 2.1+ and Python 3.12+. It runs on macOS and Linux.
 
 What's next: richer task dependencies, per-project agent limits, and a compact mode for narrow terminals. If you run more than one Claude Code agent at a time, I'd love to hear what you'd want from this.
 
-⭐ **If it's useful, a star on [GitHub](https://github.com/RatulSikder97/claude-command-center) really helps.** Issues and PRs are very welcome.
+⭐ **If it's useful, a star on [GitHub](https://github.com/RatulSikder97/fleetdeck) really helps.** Issues and PRs are very welcome.
 
-*claude-center is an independent community project, not affiliated with Anthropic.*
+*fleetdeck is an independent community project, not affiliated with Anthropic.*

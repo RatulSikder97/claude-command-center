@@ -3,14 +3,14 @@ requires = ["hatchling>=1.24"]
 build-backend = "hatchling.build"
 
 [project]
-name = "claude-command-center"
-version = "0.2.0"
-description = "Multi-project terminal command center for Claude Code background agents"
+name = "fleetdeck"
+version = "0.3.0"
+description = "Terminal mission control for coding agents: run, watch and steer Claude Code and Codex agents across all your projects"
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "MIT" }
 authors = [{ name = "Ratul Sikder" }]
-keywords = ["claude", "claude-code", "ai-agents", "tui", "textual", "terminal", "dashboard", "developer-tools"]
+keywords = ["claude", "claude-code", "codex", "chatgpt", "openai", "ai-agents", "tui", "textual", "terminal", "dashboard", "developer-tools"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: Console :: Curses",
@@ -34,15 +34,15 @@ dependencies = [
 dev = ["pytest>=8", "pytest-asyncio>=0.24"]
 
 [project.urls]
-Homepage = "https://github.com/RatulSikder97/claude-command-center"
-Issues = "https://github.com/RatulSikder97/claude-command-center/issues"
-Changelog = "https://github.com/RatulSikder97/claude-command-center/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/RatulSikder97/fleetdeck"
+Issues = "https://github.com/RatulSikder97/fleetdeck/issues"
+Changelog = "https://github.com/RatulSikder97/fleetdeck/blob/main/CHANGELOG.md"
 
 [project.scripts]
-claude-center = "claude_center.__main__:main"
+fleetdeck = "fleetdeck.__main__:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/claude_center"]
+packages = ["src/fleetdeck"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

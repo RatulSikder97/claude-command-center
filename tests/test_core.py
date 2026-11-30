@@ -4,11 +4,11 @@ import textwrap
 
 import pytest
 
-from claude_center.config import DEFAULT_KEYBINDINGS, Settings, load_settings, save_settings
-from claude_center.gitinfo import parse_numstat, parse_porcelain, snapshot
-from claude_center.models import AgentStatus, TaskStatus
-from claude_center.redact import MASK, redact
-from claude_center.status import derive_status
+from fleetdeck.config import DEFAULT_KEYBINDINGS, Settings, load_settings, save_settings
+from fleetdeck.gitinfo import parse_numstat, parse_porcelain, snapshot
+from fleetdeck.models import AgentStatus, TaskStatus
+from fleetdeck.redact import MASK, redact
+from fleetdeck.status import derive_status
 
 
 # ------------------------------------------------------------------ status
@@ -164,11 +164,11 @@ def test_store_templates_seeded(store):
 
 
 def test_store_migration_idempotent(tmp_path):
-    from claude_center.db import Store
+    from fleetdeck.db import Store
     path = tmp_path / "m.db"
     Store(path).close()
     s = Store(path)  # reopen must not re-run migrations
-    from claude_center.db import MIGRATIONS
+    from fleetdeck.db import MIGRATIONS
     assert s.conn.execute("PRAGMA user_version").fetchone()[0] == len(MIGRATIONS)
     s.close()
 
@@ -176,7 +176,7 @@ def test_store_migration_idempotent(tmp_path):
 def test_upgrade_v1_database_keeps_tasks(tmp_path):
     """A database created by v0.1.0 (schema v1) upgrades in place."""
     import sqlite3
-    from claude_center.db import MIGRATIONS, Store
+    from fleetdeck.db import MIGRATIONS, Store
     path = tmp_path / "old.db"
     conn = sqlite3.connect(path)
     conn.executescript(MIGRATIONS[0] + "\nPRAGMA user_version = 1;")
@@ -236,3 +236,28 @@ async def test_git_snapshot_non_repo(tmp_path):
     d = tmp_path / "plain"
     d.mkdir()
     assert (await snapshot(str(d))).is_repo is False
+
+
+# ------------------------------------------------------------- rename migration
+def test_legacy_config_is_copied_once(tmp_path, monkeypatch):
+    from fleetdeck import paths
+    monkeypatch.delenv("FLEETDECK_HOME", raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    old = tmp_path / "claude-center"
+    old.mkdir()
+    (old / "config.yaml").write_text("theme: nord\n")
+    (old / "center.db").write_text("db")
+    (old / "demo.db").write_text("demo")
+    assert paths.migrate_legacy_home() == old
+    new = tmp_path / "fleetdeck"
+    assert (new / "config.yaml").read_text() == "theme: nord\n"
+    assert (new / "center.db").exists() and not (new / "demo.db").exists()
+    assert old.exists()  # kept as backup
+    assert paths.migrate_legacy_home() is None  # only once
+
+
+def test_legacy_env_var_still_honoured(tmp_path, monkeypatch):
+    from fleetdeck import paths
+    monkeypatch.delenv("FLEETDECK_HOME", raising=False)
+    monkeypatch.setenv("CLAUDE_CENTER_HOME", str(tmp_path / "x"))
+    assert paths.home_dir() == tmp_path / "x"

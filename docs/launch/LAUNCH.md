@@ -10,17 +10,17 @@ Goal: real users and GitHub stars. Stars follow three things:
 
 ## Phase 0: before you post anything (about 1 hour)
 
-- [ ] Push to `github.com/RatulSikder97/claude-command-center` (public).
+- [ ] Push to `github.com/RatulSikder97/fleetdeck` (public).
 - [ ] **About box:** "Mission control for Claude Code: run, watch and steer background agents across all your projects from one terminal."
 - [ ] **Topics:** `claude` `claude-code` `ai-agents` `tui` `textual` `terminal` `developer-tools` `python` `cli` `anthropic`
 - [ ] **Settings → Social preview:** upload `docs/images/social-preview.png`. This is the card shown on X, LinkedIn, Slack and Discord.
-- [ ] **Publish to PyPI** so `pipx install claude-command-center` works. Without it the README's first command fails, and that kills conversion.
-  - Do it once: on pypi.org, add a *pending trusted publisher* (owner `RatulSikder97`, repo `claude-command-center`, workflow `release.yml`, environment `pypi`).
+- [ ] **Publish to PyPI** so `pipx install fleetdeck` works. Without it the README's first command fails, and that kills conversion.
+  - Do it once: on pypi.org, add a *pending trusted publisher* (owner `RatulSikder97`, repo `fleetdeck`, workflow `release.yml`, environment `pypi`).
   - Then `git tag v0.1.0 && git push --tags`.
 - [ ] Create GitHub release **v0.1.0** with the CHANGELOG text and attach `demo.gif`.
 - [ ] Enable **Discussions** (for questions) and **private vulnerability reporting**.
 - [ ] Pin 2–3 `good first issue`s (ideas: compact layout for <100 cols, per-project concurrency limit, export task history to CSV). New contributors star what they touch.
-- [ ] Test the install on a clean machine or container: `pipx install claude-command-center && claude-center --demo`.
+- [ ] Test the install on a clean machine or container: `pipx install fleetdeck && fleetdeck --demo`.
 
 ## Phase 1: launch day (Tuesday–Thursday)
 
@@ -68,9 +68,9 @@ Realistic expectations: a decent Show HN plus r/ClaudeAI typically brings in ten
 
 **Title** (80 chars max):
 ```
-Show HN: Claude Command Center – a TUI to run and watch Claude Code agents
+Show HN: FleetDeck – a TUI to run and watch Claude Code agents
 ```
-**URL:** `https://github.com/RatulSikder97/claude-command-center`
+**URL:** `https://github.com/RatulSikder97/fleetdeck`
 
 **First comment:**
 ```
@@ -78,7 +78,7 @@ Hi HN, I run Claude Code agents in several repos at once, and the painful part
 wasn't the agents, it was noticing when one of them needed me. An agent would sit
 on a permission prompt for 20 minutes in a tab I wasn't looking at.
 
-claude-center is a Textual TUI on top of Claude Code's background-session CLI
+fleetdeck is a Textual TUI on top of Claude Code's background-session CLI
 (claude --bg / agents --json / attach). It shows every agent across all
 registered projects, sorts the ones waiting on you to the top, and Enter drops you
 into the real session (← to come back). It also has per-project task queues with
@@ -90,7 +90,7 @@ Some decisions I'd love feedback on:
 - `claude logs` turned out to be a terminal-screen snapshot (cursor addressing,
   not lines), so it's replayed through a VT emulator (pyte) to display it.
 
-`pipx install claude-command-center && claude-center --demo` runs it with
+`pipx install fleetdeck && fleetdeck --demo` runs it with
 simulated agents if you want to look before pointing it at real ones.
 MIT licensed. Happy to answer anything.
 ```
@@ -107,7 +107,7 @@ If you run Claude Code in more than one repo at a time, you know the pain:
 one agent is stuck on a permission prompt, one finished 10 minutes ago, one failed,
 and you only find out by cycling through tabs.
 
-claude-center is a terminal dashboard built on Claude Code's background sessions:
+fleetdeck is a terminal dashboard built on Claude Code's background sessions:
 
 • every agent, every project, one screen. "Needs you" agents float to the top
 • Enter attaches to the real session; ← returns to the dashboard
@@ -118,9 +118,9 @@ claude-center is a terminal dashboard built on Claude Code's background sessions
 • never bypasses permission prompts, redacts secrets from logs
 
 Uses your existing Claude Code login, no API key.
-pipx install claude-command-center → claude-center --demo
+pipx install fleetdeck → fleetdeck --demo
 
-GitHub: https://github.com/RatulSikder97/claude-command-center
+GitHub: https://github.com/RatulSikder97/fleetdeck
 Feedback very welcome. What would you want from a tool like this?
 ```
 
@@ -128,7 +128,7 @@ Feedback very welcome. What would you want from a tool like this?
 
 ```
 What My Project Does
-claude-center is a Textual TUI that monitors and controls Claude Code background
+fleetdeck is a Textual TUI that monitors and controls Claude Code background
 agents across many project directories: live status, attach, logs, diffs, task
 queues with a concurrency cap, git-worktree isolation.
 
@@ -137,7 +137,7 @@ Developers who run several Claude Code agents in parallel. Production-ready for
 local use; MIT licensed; macOS and Linux.
 
 Comparison
-Claude Code's built-in agent view lists sessions. claude-center adds a
+Claude Code's built-in agent view lists sessions. fleetdeck adds a
 multi-project layer: grouping and pinning, per-project queues and dispatch,
 worktree isolation, per-environment accounts, test runs, secret redaction.
 
@@ -145,7 +145,7 @@ Some fun Python bits: a pyte VT emulator to render `claude logs` screen dumps,
 an atomic SQLite claim to avoid double-dispatch races, and Textual pilot tests
 that drive the full app headlessly against a fake `claude` binary.
 
-https://github.com/RatulSikder97/claude-command-center
+https://github.com/RatulSikder97/fleetdeck
 ```
 
 ### X / Twitter thread
@@ -157,7 +157,7 @@ prompt, one was done, one had failed, all in different tabs.
 So I built mission control for them. Open source. 🧵
 [attach demo.gif]
 
-2/ claude-center shows every agent across every project in one terminal.
+2/ fleetdeck shows every agent across every project in one terminal.
 Agents that need you float to the top. Enter drops you into the real session;
 ← brings you back.
 [attach dashboard.png]
@@ -176,10 +176,10 @@ its own git worktree automatically.
 5/ Built with @textualizeio on top of Claude Code's background sessions
 (@AnthropicAI). Uses your existing login.
 
-pipx install claude-command-center
-claude-center --demo
+pipx install fleetdeck
+fleetdeck --demo
 
-⭐ https://github.com/RatulSikder97/claude-command-center
+⭐ https://github.com/RatulSikder97/fleetdeck
 ```
 
 ### LinkedIn
@@ -189,7 +189,7 @@ I've been running Claude Code agents in parallel across several codebases,
 and the bottleneck stopped being the AI. It became me noticing when an agent
 needed a decision.
 
-So I built Claude Command Center, an open-source terminal dashboard that:
+So I built FleetDeck, an open-source terminal dashboard that:
 → shows every agent across every project on one screen
 → surfaces the ones waiting on a permission prompt or your input
 → lets you jump into any session with one key
@@ -199,7 +199,7 @@ Two principles I didn't compromise on: it never fabricates progress, and it
 never approves anything on your behalf.
 
 It's MIT licensed. If you work with AI coding agents, I'd love your feedback 👇
-https://github.com/RatulSikder97/claude-command-center
+https://github.com/RatulSikder97/fleetdeck
 
 #AI #ClaudeCode #DeveloperTools #OpenSource #AIEngineering
 ```

@@ -12,7 +12,7 @@ body:
   - type: textarea
     id: doctor
     attributes:
-      label: "`claude-center doctor` output"
+      label: "`fleetdeck doctor` output"
       render: text
     validations:
       required: true

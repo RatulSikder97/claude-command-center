@@ -4,12 +4,12 @@ import time
 
 import pytest
 
-from claude_center.adapters.claude_cli import ClaudeCLIBackend
-from claude_center.adapters.demo import DemoBackend, ensure_demo_workspace
-from claude_center.config import Settings
-from claude_center.models import TaskStatus
-from claude_center.ui.app import CommandCenterApp
-from claude_center.ui.widgets.agent_table import AgentTable
+from fleetdeck.adapters.claude_cli import ClaudeCLIBackend
+from fleetdeck.adapters.demo import DemoBackend, ensure_demo_workspace
+from fleetdeck.config import Settings
+from fleetdeck.models import TaskStatus
+from fleetdeck.ui.app import CommandCenterApp
+from fleetdeck.ui.widgets.agent_table import AgentTable
 
 SIZE = (180, 50)
 
@@ -156,7 +156,7 @@ async def test_real_cli_backend_in_app(fake_claude, tmp_path, store):
     p = store.add_project("proj", str(proj), "office")
     fake_claude.seed([
         {"id": "abcd1234", "cwd": str(proj), "kind": "background",
-         "startedAt": int(time.time() * 1000), "name": "ccc-proj-t9", "state": "blocked",
+         "startedAt": int(time.time() * 1000), "name": "fleet-proj-t9", "state": "blocked",
          "pid": 1, "status": "waiting", "waitingFor": "permission prompt"},
     ])
     app = CommandCenterApp(Settings(refresh_interval=0.5), store,
@@ -220,7 +220,7 @@ async def test_focus_project_moves_tree_cursor(demo_app):
 
 
 async def test_missing_binary_does_not_crash(tmp_path, store):
-    from claude_center.adapters.claude_cli import ClaudeCLIBackend
+    from fleetdeck.adapters.claude_cli import ClaudeCLIBackend
     app = CommandCenterApp(Settings(refresh_interval=0.5), store,
                            ClaudeCLIBackend("/nonexistent/claude"),
                            config_path=tmp_path / "c.yaml")
@@ -276,7 +276,7 @@ async def test_follow_up_refused_for_busy_agent(demo_app):
 
 
 async def test_follow_up_to_finished_agent_creates_resume_task(demo_app):
-    from claude_center.models import AgentStatus
+    from fleetdeck.models import AgentStatus
     async with demo_app.run_test(size=SIZE) as pilot:
         await settle(pilot, 2)
         agents = demo_app.snapshot.agents
@@ -324,7 +324,7 @@ async def test_run_after_queues_until_prerequisite_done(demo_app):
 
 
 def test_poll_due_policy():
-    from claude_center.services.monitor import poll_due
+    from fleetdeck.services.monitor import poll_due
     assert poll_due(10.0, 7.9, base=2, idle_interval=10, idle=False)
     assert not poll_due(10.0, 7.9, base=2, idle_interval=10, idle=True)
     assert poll_due(20.0, 10.0, base=2, idle_interval=10, idle=True)
@@ -347,7 +347,7 @@ async def test_blur_slows_polling_and_focus_refreshes(demo_app):
 
 # ------------------------------------------------- responsive agent table
 def test_fit_columns_priority_and_growth():
-    from claude_center.ui.widgets.agent_table import COMPACT, fit_columns
+    from fleetdeck.ui.widgets.agent_table import COMPACT, fit_columns
     narrow = [k for k, _, _ in fit_columns(COMPACT, 50)]
     assert narrow[:3] == ["st", "agent", "status"] and "model" not in narrow
     wide = fit_columns(COMPACT, 400)

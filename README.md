@@ -1,39 +1,43 @@
 <div align="center">
 
-# ◆ Claude Command Center
+# ◆ FleetDeck
 
-**Mission control for Claude Code: run, watch and steer background agents across all your projects from one terminal.**
+**Mission control for coding agents: run, watch and steer Claude Code and Codex (ChatGPT) agents, across all your projects and accounts, from one terminal.**
 
-[![CI](https://github.com/RatulSikder97/claude-command-center/actions/workflows/ci.yml/badge.svg)](https://github.com/RatulSikder97/claude-command-center/actions/workflows/ci.yml)
-[![PyPI](https://img.shields.io/pypi/v/claude-command-center.svg)](https://pypi.org/project/claude-command-center/)
+[![CI](https://github.com/RatulSikder97/fleetdeck/actions/workflows/ci.yml/badge.svg)](https://github.com/RatulSikder97/fleetdeck/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/fleetdeck.svg)](https://pypi.org/project/fleetdeck/)
 [![Python](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-<img src="docs/images/demo.gif" alt="claude-center demo: dashboard, live logs, task queue, new agent, command palette" width="100%">
+<img src="docs/images/demo.gif" alt="fleetdeck demo: dashboard, live logs, task queue, new agent, command palette" width="100%">
 
-`pipx install claude-command-center` · `claude-center --demo`
+`pipx install fleetdeck` · `fleetdeck --demo`
 
 </div>
 
 ---
 
-You've got Claude Code agents running in four repos. One is waiting on a
-permission prompt, one finished ten minutes ago, one failed, and you don't
-know which, because each one lives in a different terminal tab.
+You've got coding agents running in four repos, maybe on two Claude accounts
+and ChatGPT. One is waiting on a permission prompt, one finished ten minutes
+ago, one failed, and you don't know which, because each one lives in a
+different terminal tab.
 
-**claude-center** puts them all in one keyboard-driven dashboard:
+**fleetdeck** puts them all in one keyboard-driven dashboard:
 
 - 🟠 **See who needs you.** Agents waiting on a permission prompt or your input sort to the top and trigger a notification.
 - ⏎ **Jump in instantly.** `Enter` attaches to the agent's real Claude Code session; `←` brings you back.
+- ❯ **Terminal for every agent.** `Ctrl+T` opens a real shell in the selected agent's directory (or worktree) right inside the dashboard; `Ctrl+]` jumps back.
 - ↻ **Follow up without attaching.** Press `m` on a finished agent, type the next instruction, and it continues the same conversation in the background.
 - 📋 **Queue work.** Per-project task queues with priorities, templates and a concurrency cap. The dispatcher starts agents as slots free up.
 - ⛓ **Chain tasks.** "Run B after A" starts B only once A completes; if A fails, B is cancelled.
 - 🌳 **No collisions.** A second agent in the same repo automatically gets its own git worktree.
-- 🏢 **Office ≠ personal.** Per-environment `CLAUDE_CONFIG_DIR` keeps your accounts and projects separate.
+- 👥 **Every account, one screen.** Connect several Claude Code logins and ChatGPT (via Codex CLI). Switch the active account with `Ctrl+A`, pick one per project or per agent, and filter by account in the sidebar.
+- ◎ **Codex too.** Launch, follow up, attach, stop and read logs for Codex agents, with real token counts.
 - 🔒 **Safe by design.** It never passes bypass flags or approves anything for you, and it redacts secrets from logs and diffs.
 
-It uses your existing Claude Code login (subscription or API) through the
-public `claude` CLI. No extra API key, no scraping of private files.
+It uses the logins you already have (Claude subscription or API, ChatGPT)
+through the public `claude` and `codex` CLIs. No extra API keys, no scraping of
+private files.
 
 <table>
 <tr>
@@ -41,7 +45,7 @@ public `claude` CLI. No extra API key, no scraping of private files.
 <td><img src="docs/images/logs-panel.png" alt="Live logs"><br><sub><b>Live logs</b>: preview with Space</sub></td>
 </tr>
 <tr>
-<td><img src="docs/images/tasks.png" alt="Task queues"><br><sub><b>Task queues</b>: priorities, retry, pause</sub></td>
+<td><img src="docs/images/terminal.png" alt="Terminal"><br><sub><b>Terminal</b>: a shell in the agent's directory</sub></td>
 <td><img src="docs/images/new-agent.png" alt="New agent"><br><sub><b>New agent</b>: templates, model, plan mode, worktree</sub></td>
 </tr>
 </table>
@@ -49,10 +53,10 @@ public `claude` CLI. No extra API key, no scraping of private files.
 ## Install
 
 ```bash
-pipx install claude-command-center        # or: uv tool install claude-command-center
-claude-center doctor                      # checks Python, git, the claude CLI
-claude-center --demo                      # try it with simulated agents
-claude-center                             # the real thing
+pipx install fleetdeck        # or: uv tool install fleetdeck
+fleetdeck doctor                      # checks Python, git, the claude CLI
+fleetdeck --demo                      # try it with simulated agents
+fleetdeck                             # the real thing
 ```
 
 Requires Python 3.12+, git, and [Claude Code](https://docs.claude.com/en/docs/claude-code)
@@ -62,16 +66,16 @@ Requires Python 3.12+, git, and [Claude Code](https://docs.claude.com/en/docs/cl
 <summary>From source</summary>
 
 ```bash
-git clone https://github.com/RatulSikder97/claude-command-center
-cd claude-command-center && ./install.sh   # uv tool → pipx → private venv
+git clone https://github.com/RatulSikder97/fleetdeck
+cd fleetdeck && ./install.sh   # uv tool → pipx → private venv
 ```
 </details>
 
 Register projects with `p` in the app, or from the shell:
 
 ```bash
-claude-center add-project ~/code/api --group office --test-command "npm test"
-claude-center add-project ~/code/side-project
+fleetdeck add-project ~/code/api --group office --test-command "npm test"
+fleetdeck add-project ~/code/side-project
 ```
 
 ## Keys
@@ -85,10 +89,13 @@ claude-center add-project ~/code/side-project
 | `f` `/` | Filter | `t` | Pin project |
 | `p` | Add project | `x` | Run project tests |
 | `m` | Follow up on a finished agent | `z` | Pause / resume dispatch |
+| `Ctrl+T` | Terminal in the agent's directory (`Ctrl+]` leaves) | `←` `→` | Move between Projects · Agents · Details |
+| `[` `]` | Narrow / widen Details (or drag its edge) | `{` `}` | Narrow / widen Projects |
+| `\` | Zoom Details to full width | | |
 | `Ctrl+P` | Command palette | | |
 | `1`–`5` | Dashboard · Projects · Sessions · Tasks · Settings | `?` | Help |
 
-Every key can be rebound in `~/.config/claude-center/config.yaml`.
+Every key can be rebound in `~/.config/fleetdeck/config.yaml`.
 Double-click a row to attach.
 
 ## Status colours (only what Claude Code reports)
@@ -98,7 +105,7 @@ Double-click a row to attach.
 | 🟢 | Running | `state: working` / `status: busy` |
 | 🟡 | Waiting for input | `waitingFor: input needed / dialog open` |
 | 🟠 | Permission required | `waitingFor: permission prompt / sandbox request / worker request` |
-| 🟣 | Planning | working **and** launched by claude-center in plan mode |
+| 🟣 | Planning | working **and** launched by fleetdeck in plan mode |
 | 🔵 | Completed | `state: done` |
 | 🔴 | Failed | `state: failed` |
 | ⚪ | Idle / Stopped | `status: idle` / `state: stopped` |
@@ -121,15 +128,16 @@ Enter ──► claude attach <id>   (TUI suspends, you talk to Claude, ← retu
 | Discover / monitor | `claude agents --json --all` (polled, single-flight) |
 | Launch | `claude --bg --name … [--model] [--permission-mode] [--worktree] [--append-system-prompt] <prompt>`, run in the project's directory |
 | Follow up | `claude stop <id>`, then wait for the process to exit, then `claude --bg --resume <session> <prompt>`. Resuming a live session would fork a copy, so it continues in place instead. |
+| Codex | `codex exec --json -s read-only\|workspace-write <prompt>` (detached, events logged to a file), follow-up with `codex exec … resume <thread> <prompt>`, attach with `codex resume <thread>`. Bypass flags and `danger-full-access` are never used. |
 | Logs | `claude logs <id>`, replayed through a VT emulator so it reads like the terminal |
 | Control | `claude stop` / `respawn` / `rm <id>`, each with a confirmation dialog |
 
 Quitting the dashboard leaves every agent running; they belong to Claude
-Code, not to claude-center.
+Code, not to fleetdeck.
 
 ## Configuration
 
-`~/.config/claude-center/config.yaml` controls:
+`~/.config/fleetdeck/config.yaml` controls:
 
 - theme
 - refresh interval
@@ -149,6 +157,35 @@ environments:
       CLAUDE_CONFIG_DIR: ~/.claude-office   # separate account for work projects
 ```
 
+## Accounts
+
+```bash
+fleetdeck accounts --discover          # finds ~/.claude-* and ~/.codex-* logins
+fleetdeck accounts --discover --save   # adds the signed-in ones to config.yaml
+```
+
+```yaml
+accounts:
+  - {name: personal, provider: claude}                       # your default login
+  - {name: work, provider: claude, home: ~/.claude-work}     # CLAUDE_CONFIG_DIR
+  - name: b                                                  # setup-token login
+    provider: claude
+    home: ~/.claude-b
+    token_keychain: claude-account-b   # macOS Keychain item; read at runtime only
+  - {name: chatgpt, provider: codex}                         # Codex CLI / ChatGPT
+active_account: personal
+```
+
+With no `accounts:` section, FleetDeck uses your default Claude login, plus
+ChatGPT via Codex if `codex` is installed. Each project can set a default
+account, and the new-agent form lets you pick per launch. Tokens are never
+written to config, the database or logs.
+
+Codex has no machine-readable session list, so FleetDeck shows the Codex runs
+it started itself (they keep running if you quit). Non-interactive Codex can't
+ask for approvals, so its sandbox bounds it: plan mode is read-only, everything
+else is workspace-write.
+
 ## FAQ
 
 **Does it need an Anthropic API key?** No. It drives the `claude` CLI you
@@ -158,7 +195,7 @@ already use, so whatever login Claude Code has, it uses.
 to attach and answer the prompt in Claude Code itself.
 
 **Where's token usage or cost?** The CLI doesn't expose it in a structured
-way, and claude-center won't guess.
+way, and fleetdeck won't guess.
 
 **Ctrl+1…5 don't work.** Most terminals don't send those keys. Use `1`–`5`.
 
@@ -174,4 +211,4 @@ about 35 seconds without Claude Code installed.
 
 MIT © Ratul Sikder
 
-<sub>Claude Command Center is an independent community project and is not affiliated with or endorsed by Anthropic. "Claude" and "Claude Code" are trademarks of Anthropic, PBC.</sub>
+<sub>FleetDeck is an independent community project and is not affiliated with or endorsed by Anthropic or OpenAI. "Claude" and "Claude Code" are trademarks of Anthropic, PBC; "ChatGPT" and "Codex" are trademarks of OpenAI.</sub>

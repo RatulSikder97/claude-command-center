@@ -1,6 +1,6 @@
 """`claude logs` prints a terminal-screen dump; it must render as readable lines."""
 
-from claude_center.termrender import render, render_lines, strip_escapes
+from fleetdeck.termrender import render, render_lines, strip_escapes
 
 ESC = "\x1b"
 
