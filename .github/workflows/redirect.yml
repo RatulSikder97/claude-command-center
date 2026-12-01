@@ -11,11 +11,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
-      - run: uv build --directory packaging/claude-command-center --out-dir dist
+      # --directory changes into the package folder, so give an absolute out-dir
+      - run: uv build --directory packaging/claude-command-center --out-dir "$GITHUB_WORKSPACE/dist"
+      - run: ls -l dist/
       - uses: actions/upload-artifact@v4
         with:
           name: dist
           path: dist/
+          if-no-files-found: error
 
   publish:
     needs: build
