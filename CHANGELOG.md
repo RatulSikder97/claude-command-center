@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.1 — 2026-12-01
+
+- **Add account from the app** (`Ctrl+A` → Add account, or **+ add account** in the sidebar): choose Claude Code or Codex (ChatGPT) and a name. FleetDeck installs the CLI if it's missing (official installer, shown and confirmed first, no sudo), runs the CLI's own sign-in in your terminal with a separate config folder, verifies it, then saves and starts polling the account. No restart needed.
+- In the account switcher: `l` signs an account in again, and `Del` removes it from FleetDeck (it stays signed in on disk).
+- FleetDeck now starts even when Claude Code or Codex isn't installed, and tells you how to add it from inside the app.
+- **Manage accounts from the sidebar:** Enter on an account (or a second click) opens its manager, with status, folder, login type, agents, projects, and actions: use as active, sign in again, sign out, show only its agents, remove. A new "⚙ manage accounts" row opens the full list, which also gains `o` (sign out).
+- **Sign out (revoke a login):** runs the CLI's own `claude auth logout` / `codex logout` for that account's folder only, after confirming. It warns when it's your default login, and never inherits a stray `CLAUDE_CONFIG_DIR`. Token (Keychain) accounts are refused with instructions; FleetDeck never touches Keychain secrets.
+- **Removing an account** resets the projects that used it to follow the active account, and updates terminal folders.
+- **Fix:** an account added from the UI shows up in the sidebar right away.
+- **Fix:** adding or removing an account while accounts were being checked or polled could crash that background task.
+- **Fix:** the sidebar could ignore a click right after a refresh.
+- **Fix: each project's Terminal tab now uses that project's own account.** Before, every project's terminal showed the last-chosen account. The terminal used the selected agent's account (and folder) instead of the picked project's, reused an already-open shell after the account changed, and could be overridden by the FleetDeck shell hook or a `CLAUDE_CONFIG_DIR` inherited from the parent. The embedded shell now gets an exact, pinned account environment, restarts when its project's account changes, and shows the account in its status bar (`◆ work`).
+- **Fix:** the sidebar no longer briefly jumps to "All projects" on every refresh (which could also re-target the terminal).
+- **Fix:** blank areas of the embedded terminal are no longer drawn underlined (seen in `claude`'s `/status` screen).
+- **`Ctrl+A` follows what you're looking at:** with a project selected (sidebar or Projects view) it changes only that project's account, and the global default stays put. Press `g` in that picker for the global switcher. The header chip shows which applies (`◆ work · acme-web-console`).
+- **Per-project accounts from the panel:** press `u` on a project (sidebar, Projects view, or one of its agents) to pick its account, or "follow the active account". Its agents launch on that account, the sidebar shows a badge, the Projects view has an Account column, and with terminal switching set up, `cd` into the project folder makes plain `claude` / `codex` use that account (the most specific folder wins; pinned shells stay put).
+- **Switch your terminals' account:** after a one-time `fleetdeck shell-setup` (or `i` in the switcher), choosing an account also switches plain `claude` / `codex` in every open terminal from its next prompt. New `fleetdeck use [account]` does the same from any terminal. Shells started with their own `CLAUDE_CONFIG_DIR` / `CODEX_HOME` stay pinned. Tokens are never written to files. The in-app Terminal tab uses the selected agent's account.
+
 ## 0.3.0 — 2026-12-01
 
 - **Multiple accounts:** connect several Claude Code logins (separate `CLAUDE_CONFIG_DIR`s, including `claude setup-token` logins via a Keychain item) and ChatGPT via Codex CLI. `Ctrl+A` (or clicking the header chip) switches the active account, which is the default for new agents. Projects and individual launches can choose an account. The sidebar has an Accounts filter and the agent list an Account column. `fleetdeck accounts --discover [--save]` finds existing logins.

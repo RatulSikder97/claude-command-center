@@ -205,3 +205,76 @@ async def test_arrows_in_filter_edit_text_not_panels(app):
         await pilot.press("left", "left")
         f = app.query_one("#agent-filter")
         assert app.focused is f and f.cursor_position == 1
+
+
+# ------------------------------------------- per-project account in terminals
+async def wait_for_line(session, needle, timeout=8.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        for line in session.screen.display:
+            if needle in line:
+                return line.strip()
+        await asyncio.sleep(0.05)
+    return None
+
+
+async def test_each_project_terminal_uses_its_own_account(tmp_path, store, monkeypatch):
+    """Regression: every project's terminal showed the last-chosen account."""
+    from fleetdeck import shellenv
+    from fleetdeck.config import Account
+    from fleetdeck.services.fleet import Fleet, Member
+    from fleetdeck.ui.widgets.sidebar import Scope
+
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("FLEETDECK_HOME", str(home / ".config" / "fleetdeck"))
+    monkeypatch.setenv("SHELL", "/bin/zsh")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", "/leaked/from/parent")  # must not leak in
+    ws = ensure_demo_workspace(tmp_path / "ws")
+    for name, group, path in ws:
+        store.add_project(name, path, group)
+    work = Account("work", "claude", str(home / ".claude-work"))
+    other = Account("other", "claude", str(home / ".claude-other"))
+    fleet = Fleet([Member(Account("claude", "claude"), DemoBackend(ws, seed=1)),
+                   Member(work, DemoBackend(ws, seed=2, initial=[], interactive=False)),
+                   Member(other, DemoBackend(ws, seed=3, initial=[], interactive=False))])
+    # a FleetDeck hook in ~/.zshrc whose GLOBAL choice is "other": must not win
+    shellenv.install("zsh")
+    shellenv.select(other, [m.account for m in fleet])
+    app = CommandCenterApp(Settings(refresh_interval=0.5), store, fleet,
+                           config_path=tmp_path / "c.yaml", demo=False)
+    p_work, p_default = app.projects[0], app.projects[1]
+    store.update_project(p_work.id, account="work")
+    probe = 'D=${CLAUDE_CONFIG_DIR:-/default}; echo "ACCT=${D##*/}"\r'
+
+    async def terminal_for(project):
+        sidebar = app.query_one("#sidebar")
+        sidebar.select_scope(Scope("project", project.id))
+        app.scope = sidebar.scope
+        app._render_all()
+        app.query_one("#details").show_tab("tab-terminal")
+        app._sync_terminal(start=True)
+        await asyncio.sleep(0.8)
+        s = app.query_one("#terminal").session
+        s.write(probe.encode())
+        return await wait_for_line(s, "ACCT=.") or await wait_for_line(s, "ACCT=default")
+
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot, 3)
+        assert (await terminal_for(store.get_project(p_work.id))).endswith("ACCT=.claude-work")
+        assert (await terminal_for(store.get_project(p_default.id))).endswith("ACCT=default")
+        # change the project's account: its terminal restarts on the new login
+        store.update_project(p_work.id, account="other")
+        assert (await terminal_for(store.get_project(p_work.id))).endswith("ACCT=.claude-other")
+        app.terminals.close_all()
+
+
+def test_blank_cells_are_not_underlined():
+    import pyte
+    from fleetdeck.termrender import char_style
+    screen = pyte.Screen(10, 2)
+    stream = pyte.Stream(screen)
+    stream.feed("\x1b[4mab\x1b[K")  # underline on, text, erase rest of line
+    assert "underline" in char_style(screen.buffer[0][0])
+    assert "underline" not in char_style(screen.buffer[0][5])

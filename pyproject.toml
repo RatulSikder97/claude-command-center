@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "fleetdeck"
-version = "0.3.0"
+version = "0.3.1"
 description = "Terminal mission control for coding agents: run, watch and steer Claude Code and Codex agents across all your projects"
 readme = "README.md"
 requires-python = ">=3.12"

@@ -372,12 +372,25 @@ class AccountRow:
     logged_in: bool | None
     label: str
     detail: str
+    terminal: bool = False  # plain `claude`/`codex` in your terminals use this one
+    token: bool = False  # signs in with a Keychain token, not the CLI's own login
+    agents: int = 0
+    projects: tuple[str, ...] = ()
 
 
-class AccountSwitcher(ModalScreen[str | None]):
-    """Pick the active account: the default for new agents."""
+class AccountSwitcher(ModalScreen["tuple[str, str] | None"]):
+    """Pick the active account, add one, sign in again, or remove one.
 
-    BINDINGS = [Binding("escape,ctrl+a", "dismiss(None)", "Close")]
+    Dismisses with (action, name): ("activate", n) | ("add", "") |
+    ("login", n) | ("remove", n), or None.
+    """
+
+    BINDINGS = [Binding("escape,ctrl+a", "dismiss(None)", "Close"),
+                Binding("a,plus", "add", "Add account"),
+                Binding("l", "login", "Sign in"),
+                Binding("o", "logout", "Sign out"),
+                Binding("i", "terminals", "Terminals"),
+                Binding("delete,backspace", "remove", "Remove")]
 
     def __init__(self, rows: list[AccountRow], active: str) -> None:
         super().__init__()
@@ -386,14 +399,14 @@ class AccountSwitcher(ModalScreen[str | None]):
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="dialog small", id="account-dialog"):
-            yield Label("Switch account", classes="dialog-title")
+            yield Label("Accounts", classes="dialog-title")
             yield Static(Text("The active account is the default for new agents. Agents from "
                               "every account stay visible; filter them in the sidebar.",
                               style="dim"))
             yield ListView(id="account-list")
-            yield Static(Text("⏎ make active · esc close · add accounts with "
-                              "`fleetdeck accounts --discover --save`", style="dim"),
-                         classes="hint")
+            yield Static(Text("⏎ use this account (FleetDeck + your terminals) · a add · "
+                              "l sign in again · o sign out · i set up terminals · "
+                              "del remove · esc", style="dim"), classes="hint")
 
     def on_mount(self) -> None:
         lv = self.query_one("#account-list", ListView)
@@ -409,6 +422,8 @@ class AccountSwitcher(ModalScreen[str | None]):
             t.append(r.name, style="bold")
             t.append(f"  {'Claude Code' if r.provider == 'claude' else 'Codex (ChatGPT)'}",
                      style="dim")
+            if r.terminal:
+                t.append("  ⌨ your terminals", style=f"bold {styler.colors[AgentStatus.COMPLETED]}")
             t.append("\n    ")
             if r.logged_in:
                 t.append("signed in", style=styler.colors[AgentStatus.RUNNING])
@@ -422,14 +437,354 @@ class AccountSwitcher(ModalScreen[str | None]):
                 t.append(f" · {r.detail}", style="dim")
             t.append(f"\n    {r.home or 'default location'}", style="dim")
             lv.append(ListItem(Static(t)))
+        add = Text()
+        add.append("  + ", style=f"bold {styler.colors[AgentStatus.PLANNING]}")
+        add.append("Add account…", style="bold")
+        add.append("  Claude Code or Codex (ChatGPT): installs the CLI if needed, then "
+                   "signs in", style="dim")
+        lv.append(ListItem(Static(add), id="add-account-row"))
         names = [r.name for r in self.rows]
         lv.index = names.index(self.active) if self.active in names else 0
         lv.focus()
 
+    def _current(self) -> AccountRow | None:
+        idx = self.query_one("#account-list", ListView).index
+        return self.rows[idx] if idx is not None and 0 <= idx < len(self.rows) else None
+
+    def on_list_view_selected(self, event: ListView.Selected) -> None:
+        row = self._current()
+        if row is None:
+            self.dismiss(("add", ""))
+        elif row.logged_in is False:
+            self.dismiss(("login", row.name))  # not signed in: activating it would fail
+        else:
+            self.dismiss(("activate", row.name))
+
+    def action_add(self) -> None:
+        self.dismiss(("add", ""))
+
+    def action_terminals(self) -> None:
+        self.dismiss(("terminals", ""))
+
+    def action_login(self) -> None:
+        row = self._current()
+        if row is not None:
+            self.dismiss(("login", row.name))
+
+    def action_logout(self) -> None:
+        row = self._current()
+        if row is not None:
+            self.dismiss(("logout", row.name))
+
+    def action_remove(self) -> None:
+        row = self._current()
+        if row is not None:
+            self.dismiss(("remove", row.name))
+
+
+# -------------------------------------------------------- account manager
+class AccountManager(ModalScreen[str | None]):
+    """Everything about one account. Dismisses with an action: activate |
+    login | logout | filter | remove | all, or None."""
+
+    BINDINGS = [Binding("escape", "dismiss(None)", "Close"),
+                Binding("l", "dismiss('login')", "Sign in", show=False),
+                Binding("o", "dismiss('logout')", "Sign out", show=False),
+                Binding("delete,backspace", "dismiss('remove')", "Remove", show=False)]
+
+    def __init__(self, row: AccountRow, active: bool) -> None:
+        super().__init__()
+        self.row = row
+        self.active = active
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="dialog small", id="account-manager"):
+            yield Label(f"{self.row.icon} {self.row.name}", classes="dialog-title")
+            yield Static(id="account-info")
+            yield ListView(id="account-actions")
+            yield Static(Text("⏎ run · l sign in · o sign out · del remove · esc close",
+                              style="dim"), classes="hint")
+
+    def on_mount(self) -> None:
+        from ...models import AgentStatus
+        styler = self.app.styler  # type: ignore[attr-defined]  # CommandCenterApp
+        c = styler.colors
+        r = self.row
+        info = Text()
+
+        def row(key: str, value: Text | str) -> None:
+            info.append(f"{key:<11}", style="dim")
+            info.append_text(value if isinstance(value, Text) else Text(value))
+            info.append("\n")
+
+        row("Provider", "Claude Code" if r.provider == "claude" else "Codex (ChatGPT)")
+        if r.logged_in:
+            status = Text("signed in", style=c[AgentStatus.RUNNING])
+            if r.label:
+                status.append(f" · {r.label}", style="")
+        elif r.logged_in is False:
+            status = Text("not signed in", style=c[AgentStatus.FAILED])
+        else:
+            status = Text("checking…", style="dim")
+        row("Status", status)
+        if r.detail:
+            row("", Text(r.detail, style="dim"))
+        row("Login", "Keychain token (CLAUDE_CODE_OAUTH_TOKEN)" if r.token
+            else "the CLI's own sign-in")
+        row("Folder", r.home or "default location")
+        row("Role", Text("● active (default for new agents)", style=c[AgentStatus.RUNNING])
+            if self.active else Text("not active", style="dim"))
+        row("Terminals", Text("⌨ plain `claude`/`codex` use it", style=c[AgentStatus.COMPLETED])
+            if r.terminal else Text("not the terminal default", style="dim"))
+        row("Agents", str(r.agents))
+        row("Projects", ", ".join(r.projects) if r.projects else Text("none pinned to it",
+                                                                     style="dim"))
+        self.query_one("#account-info", Static).update(info)
+
+        lv = self.query_one("#account-actions", ListView)
+        self._actions: list[str] = []
+
+        def add(action: str, title: str, hint: str, color: str | None = None) -> None:
+            t = Text()
+            t.append(title, style=f"bold {color}" if color else "bold")
+            t.append(f"  {hint}", style="dim")
+            lv.append(ListItem(Static(t)))
+            self._actions.append(action)
+
+        if not self.active and r.logged_in is not False:
+            add("activate", "Use as active account", "default for new agents + your terminals")
+        add("login", "Sign in again" if r.logged_in else "Sign in",
+            "runs the CLI's own sign-in for this folder")
+        if r.logged_in is not False:
+            add("logout", "Sign out", "revoke this login on this machine",
+                c[AgentStatus.PERMISSION])
+        add("filter", "Show only its agents", "filter the agent list")
+        add("remove", "Remove from FleetDeck", "stop showing and using it",
+            c[AgentStatus.FAILED])
+        add("all", "All accounts…", "switch, add, or manage the others")
+        lv.index = 0
+        lv.focus()
+
     def on_list_view_selected(self, event: ListView.Selected) -> None:
         idx = event.list_view.index
-        if idx is not None and 0 <= idx < len(self.rows):
-            self.dismiss(self.rows[idx].name)
+        if idx is not None and 0 <= idx < len(self._actions):
+            self.dismiss(self._actions[idx])
+
+
+# ------------------------------------------------------- project account
+FOLLOW_ACTIVE = "__follow_active__"
+GLOBAL_SWITCH = "__global__"
+
+
+class ProjectAccountPicker(ModalScreen[str | None]):
+    """Which account a project uses: its agents launch on it, and plain
+    `claude` / `codex` use it inside the project's folder."""
+
+    BINDINGS = [Binding("escape,u", "dismiss(None)", "Close"),
+                Binding("g", "dismiss('__global__')", "Global default")]
+
+    def __init__(self, project_name: str, current: str | None,
+                 accounts: list[tuple[str, str, str]], active: str) -> None:
+        super().__init__()
+        self.project_name = project_name
+        self.current = current
+        self.accounts = accounts  # (name, icon, provider)
+        self.active = active
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="dialog small", id="project-account-dialog"):
+            yield Label(f"Account for {self.project_name}", classes="dialog-title")
+            yield Static(Text("New agents for this project launch on it, and plain `claude` / "
+                              "`codex` use it inside this folder (with terminal switching set "
+                              "up).", style="dim"))
+            yield ListView(id="project-account-list")
+            yield Static(Text("⏎ use for this project only · g change the global default "
+                              "instead · esc close", style="dim"), classes="hint")
+
+    def on_mount(self) -> None:
+        styler = self.app.styler  # type: ignore[attr-defined]  # CommandCenterApp
+        from ...models import AgentStatus
+        lv = self.query_one("#project-account-list", ListView)
+        self._values = [FOLLOW_ACTIVE] + [name for name, _, _ in self.accounts]
+        follow = Text()
+        follow.append("● " if not self.current else "  ",
+                      style=f"bold {styler.colors[AgentStatus.RUNNING]}")
+        follow.append("↳ Follow the active account", style="bold")
+        follow.append(f"  (now: {self.active})", style="dim")
+        lv.append(ListItem(Static(follow)))
+        for name, icon, provider in self.accounts:
+            t = Text()
+            t.append("● " if self.current == name else "  ",
+                     style=f"bold {styler.colors[AgentStatus.RUNNING]}")
+            t.append(f"{icon} ", style=(styler.colors[AgentStatus.PERMISSION]
+                                        if provider == "claude"
+                                        else styler.colors[AgentStatus.RUNNING]))
+            t.append(name, style="bold")
+            t.append(f"  {'Claude Code' if provider == 'claude' else 'Codex (ChatGPT)'}",
+                     style="dim")
+            lv.append(ListItem(Static(t)))
+        lv.index = self._values.index(self.current) if self.current in self._values else 0
+        lv.focus()
+
+    def on_list_view_selected(self, event: ListView.Selected) -> None:
+        idx = event.list_view.index
+        if idx is not None and 0 <= idx < len(self._values):
+            self.dismiss(self._values[idx])
+
+
+# ------------------------------------------------------------ add account
+@dataclass(slots=True)
+class AddAccountRequest:
+    provider: str
+    name: str
+    home: str | None  # None = the CLI's default location
+    login_method: str
+    install_argv: list[str] | None  # official install command, if the CLI is missing
+
+
+class AddAccountForm(ModalScreen[AddAccountRequest | None]):
+    """New account: pick provider + name; installs the CLI if missing, then the
+    app runs the CLI's own sign-in in your terminal."""
+
+    BINDINGS = [Binding("escape", "dismiss(None)", "Cancel"),
+                Binding("ctrl+s", "submit", "Continue")]
+
+    def __init__(self, *, taken: set[str], default_in_use: set[str],
+                 installed: dict[str, str | None],
+                 plans: dict[str, list]) -> None:
+        super().__init__()
+        self.taken = taken
+        self.default_in_use = default_in_use  # providers whose default login is already added
+        self.installed = installed  # provider -> path or None
+        self.plans = plans  # provider -> [InstallPlan]
+        self._home_edited = False
+        self._suggested: set[str] = set()  # names we filled in (safe to replace)
+
+    def compose(self) -> ComposeResult:
+        from ...installer import CLAUDE_LOGIN_METHODS
+        with Vertical(classes="dialog", id="add-account-dialog"):
+            yield Label("Add account", classes="dialog-title")
+            with Horizontal(classes="row"):
+                with Vertical():
+                    yield Label("Provider", classes="field-label")
+                    yield Select([("◆ Claude Code", "claude"), ("◎ Codex (ChatGPT)", "codex")],
+                                 value="claude", allow_blank=False, id="provider")
+                with Vertical():
+                    yield Label("Name", classes="field-label")
+                    yield Input(id="name")
+            yield Label("Sign-in method", classes="field-label")
+            yield Select([(v[0], k) for k, v in CLAUDE_LOGIN_METHODS.items()],
+                         value="claudeai", allow_blank=False, id="method")
+            yield Label("Config folder (each account keeps its own login here)",
+                        classes="field-label")
+            yield Input(id="home")
+            yield Checkbox("Use the CLI's default sign-in folder", id="use-default")
+            yield Static("", id="install-note")
+            yield Select([], prompt="install with…", id="install-method")
+            yield Static("", id="form-error", classes="error-text")
+            with Horizontal(classes="dialog-buttons"):
+                yield Button("Cancel", id="cancel")
+                yield Button("Continue  ⌃S", id="submit", variant="primary")
+
+    def on_mount(self) -> None:
+        self._refresh_provider("claude")
+        self.query_one("#name", Input).focus()
+
+    SUGGESTIONS = ("work", "personal", "team", "client")
+
+    def _suggest(self, provider: str) -> str:
+        """A short name that gives a tidy folder: work -> ~/.claude-work."""
+        base = "claude" if provider == "claude" else "chatgpt"
+        pool = [f"{base}-{n}" if provider == "codex" else n for n in self.SUGGESTIONS]
+        pool += [f"{base}-{i}" for i in range(2, 50)]
+        return next((n for n in pool if n not in self.taken), base)
+
+    def _refresh_provider(self, provider: str) -> None:
+        from ...installer import CLAUDE_LOGIN_METHODS, CODEX_LOGIN_METHODS, default_home
+        methods = CLAUDE_LOGIN_METHODS if provider == "claude" else CODEX_LOGIN_METHODS
+        method = self.query_one("#method", Select)
+        method.set_options([(v[0], k) for k, v in methods.items()])
+        method.value = next(iter(methods))
+        name = self.query_one("#name", Input)
+        if not name.value or name.value in self._suggested:
+            name.value = self._suggest(provider)
+            self._suggested.add(name.value)
+        if not self._home_edited:
+            self.query_one("#home", Input).value = default_home(provider, name.value)
+        default = self.query_one("#use-default", Checkbox)
+        default.disabled = provider in self.default_in_use
+        if default.disabled:
+            default.value = False
+        label = "Claude Code" if provider == "claude" else "Codex"
+        note = self.query_one("#install-note", Static)
+        inst = self.query_one("#install-method", Select)
+        path = self.installed.get(provider)
+        if path:
+            note.update(Text(f"✓ {label} is installed ({path})", style="dim"))
+            inst.display = False
+        else:
+            plans = self.plans.get(provider) or []
+            if plans:
+                note.update(Text(f"{label} isn't installed. FleetDeck will install it with "
+                                 "the official command below (shown again before it runs):",
+                                 style="bold"))
+                inst.set_options([(p.display, i) for i, p in enumerate(plans)])
+                inst.value = 0
+                inst.display = True
+            else:
+                note.update(Text(f"{label} isn't installed and no installer was found "
+                                 "(needs curl, Homebrew or npm). Install it, then try again.",
+                                 style="bold red"))
+                inst.display = False
+
+    def on_select_changed(self, event: Select.Changed) -> None:
+        if event.select.id == "provider" and event.value is not Select.NULL:
+            self._refresh_provider(str(event.value))
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        from ...installer import default_home
+        if event.input.id == "home" and event.input.has_focus:
+            self._home_edited = True
+        if event.input.id == "name" and not self._home_edited:
+            provider = str(self.query_one("#provider", Select).value)
+            self.query_one("#home", Input).value = default_home(provider, event.value.strip())
+
+    def on_checkbox_changed(self, event: Checkbox.Changed) -> None:
+        if event.checkbox.id == "use-default":
+            self.query_one("#home", Input).disabled = event.value
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "submit":
+            self.action_submit()
+        else:
+            self.dismiss(None)
+
+    def action_submit(self) -> None:
+        from ...installer import validate_name
+        err = self.query_one("#form-error", Static)
+        provider = str(self.query_one("#provider", Select).value)
+        name = self.query_one("#name", Input).value.strip()
+        problem = validate_name(name, self.taken)
+        if problem:
+            err.update(problem)
+            return
+        use_default = self.query_one("#use-default", Checkbox).value
+        home = None if use_default else os.path.expanduser(
+            self.query_one("#home", Input).value.strip())
+        if not use_default and not home:
+            err.update("Choose a config folder, or use the CLI's default.")
+            return
+        install_argv = None
+        if not self.installed.get(provider):
+            plans = self.plans.get(provider) or []
+            if not plans:
+                err.update("This CLI isn't installed and can't be installed from here.")
+                return
+            idx = self.query_one("#install-method", Select).value
+            install_argv = plans[int(idx) if idx is not Select.NULL else 0].argv
+        self.dismiss(AddAccountRequest(provider, name, home,
+                                       str(self.query_one("#method", Select).value),
+                                       install_argv))
 
 
 # ------------------------------------------------------------ text viewer
@@ -503,6 +858,7 @@ HELP_TEXT = {
     "sidebar_narrower": "Narrow the Projects panel",
     "zoom_details": "Zoom Details to full width (again to restore)",
     "switch_account": "Switch the active account (default for new agents)",
+    "project_account": "Choose the selected project's account (agents + terminals there)",
     "refresh": "Refresh now",
     "view_dashboard": "Dashboard",
     "view_projects": "Projects",

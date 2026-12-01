@@ -36,8 +36,11 @@ async def test_single_account_has_no_account_ui(tmp_path, store, ws):
         await settle(pilot)
         assert "account" not in [k for k, _, _ in app.query_one("#agents")._cols]
         assert app.query_one("#header").account == ""
+        # the Accounts group is still there, so you can add a second account
         tree = app.query_one("#sidebar").tree
-        assert not any(n.data.kind == "accounts" for n in tree.root.children)
+        group = next(n for n in tree.root.children if n.data.kind == "accounts")
+        assert [c.data.kind for c in group.children] == ["account", "add_account",
+                                                         "manage_accounts"]
 
 
 async def test_accounts_column_sidebar_and_filter(tmp_path, store, ws):
@@ -48,7 +51,10 @@ async def test_accounts_column_sidebar_and_filter(tmp_path, store, ws):
         assert {a.account for a in app.snapshot.agents} == {"claude", "work", "chatgpt"}
         tree = app.query_one("#sidebar").tree
         group = next(n for n in tree.root.children if n.data.kind == "accounts")
-        assert [c.data.account for c in group.children] == ["claude", "work", "chatgpt"]
+        assert [c.data.account for c in group.children if c.data.kind == "account"] == [
+            "claude", "work", "chatgpt"]
+        assert [c.data.kind for c in group.children[-2:]] == ["add_account",
+                                                              "manage_accounts"]
         app.focus_project  # noqa: B018 (exists)
         app.scope = Scope("account", account="chatgpt")
         app._render_all()
@@ -106,3 +112,41 @@ async def test_codex_agent_details_show_tokens(tmp_path, store, ws):
         console.print(details._overview(app.selected_agent, None))
         text = console.export_text()
         assert "Tokens" in text and "Codex" in text and " out" in text
+
+
+async def test_ctrl_a_with_project_selected_changes_only_that_project(tmp_path, store, ws):
+    from fleetdeck.ui.widgets.sidebar import Scope
+    app = make(tmp_path, store, ws)
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        project = app.projects[1]
+        sidebar = app.query_one("#sidebar")
+        sidebar.select_scope(Scope("project", project.id))
+        app.scope = sidebar.scope
+        app._update_account_chip()
+        await settle(pilot, 1)
+        await pilot.press("ctrl+a")
+        await settle(pilot, 1)
+        assert app.screen.__class__.__name__ == "ProjectAccountPicker"  # not the global one
+        await pilot.press("down", "down", "enter")  # follow / claude / -> work
+        await settle(pilot, 1)
+        assert store.get_project(project.id).account == "work"
+        assert app.fleet.active_name == "claude"  # global default untouched
+        header = app.query_one("#header")
+        assert header.account == "work" and header.account_project == project.name
+        # "g" in the project picker opens the global switcher instead
+        await pilot.press("ctrl+a")
+        await settle(pilot, 1)
+        await pilot.press("g")
+        await settle(pilot, 1)
+        assert app.screen.__class__.__name__ == "AccountSwitcher"
+        await pilot.press("escape")
+        await settle(pilot, 1)
+        # back on "All projects", Ctrl+A is the global switcher and the chip is global
+        sidebar.select_scope(Scope("all"))
+        app.scope = sidebar.scope
+        app._update_account_chip()
+        assert header.account == "claude" and header.account_project == ""
+        await pilot.press("ctrl+a")
+        await settle(pilot, 1)
+        assert app.screen.__class__.__name__ == "AccountSwitcher"

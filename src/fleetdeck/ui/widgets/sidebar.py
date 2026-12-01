@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 
 from rich.text import Text
@@ -22,7 +23,7 @@ class Scope:
     account: str | None = None
 
     def matches(self, agent: Agent, projects: dict[int, Project]) -> bool:
-        if self.kind in ("all", "accounts"):
+        if self.kind in ("all", "accounts", "add_account", "manage_accounts"):
             return True
         if self.kind == "account":
             return agent.account == self.account
@@ -44,6 +45,16 @@ ALL = Scope("all")
 
 
 class ProjectSidebar(Vertical):
+    class AddAccount(Message):
+        """The user picked "+ add account"."""
+
+    class ManageAccount(Message):
+        """Enter on an account (``name``), or "manage accounts" (``None``)."""
+
+        def __init__(self, name: str | None) -> None:
+            self.name = name
+            super().__init__()
+
     class ScopeChanged(Message):
         def __init__(self, scope: Scope) -> None:
             self.scope = scope
@@ -57,6 +68,9 @@ class ProjectSidebar(Vertical):
         self._agents: list[Agent] = []
         self._accounts: list[tuple[str, str, str]] = []
         self._collapsed: set[str] = set()
+        self._settling: Scope | None = None  # scope a rebuild is restoring
+        self._settling_until = 0.0
+        self._highlighted_at: tuple[Scope | None, float] = (None, 0.0)
 
     def compose(self) -> ComposeResult:
         yield Input(placeholder="Search projects…", id="project-search")
@@ -120,7 +134,7 @@ class ProjectSidebar(Vertical):
             tuple(sorted((str(k), v) for k, v in acc_att.items())),
             tuple(sorted((str(k), v) for k, v in acc_total.items())),
             q,
-            tuple((p.id, p.name, p.group, p.pinned) for p in projects),
+            tuple((p.id, p.name, p.group, p.pinned, p.account) for p in projects),
             tuple(sorted(active.items(), key=lambda kv: str(kv[0]))),
             tuple(sorted(attention.items(), key=lambda kv: str(kv[0]))),
             unassigned,
@@ -154,12 +168,20 @@ class ProjectSidebar(Vertical):
         total_att = sum(attention.values())
         cursor_target = None
 
+        icons = {name: (icon, provider) for name, icon, provider in self._accounts}
+
         def add_leaf(parent, p: Project):
             nonlocal cursor_target
-            node = parent.add_leaf(
-                label(p.name, p.id, active.get(p.id), attention.get(p.id, 0)),
-                data=Scope("project", p.id),
-            )
+            name = Text(p.name)
+            if p.account and p.account in icons:  # its own account, right after the name
+                icon, provider = icons[p.account]  # (counts may be cut on narrow panels)
+                short = p.account if len(p.account) <= 6 else p.account[:5] + "…"
+                name.append(f" {icon}{short}", style=(
+                    colors[AgentStatus.PERMISSION] if provider == "claude"
+                    else colors[AgentStatus.RUNNING]))
+            text = label("", p.id, active.get(p.id), attention.get(p.id, 0))
+            text = Text.assemble(name, text)
+            node = parent.add_leaf(text, data=Scope("project", p.id))
             if keep == node.data and cursor_target is None:
                 cursor_target = node
 
@@ -182,7 +204,7 @@ class ProjectSidebar(Vertical):
                 cursor_target = node
             for p in items:
                 add_leaf(node, p)
-        if len(self._accounts) > 1:
+        if self._accounts:
             node = root.add(label(f"Accounts ({len(self._accounts)})", None,
                                   sum(acc_active.values()), sum(acc_att.values()), True),
                             data=Scope("accounts"), expand="accounts" not in self._collapsed)
@@ -202,6 +224,14 @@ class ProjectSidebar(Vertical):
                 leaf = node.add_leaf(t, data=Scope("account", account=name))
                 if keep == leaf.data and cursor_target is None:
                     cursor_target = leaf
+            add = Text()
+            add.append("+ ", style=f"bold {colors[AgentStatus.PLANNING]}")
+            add.append("add account", style="dim")
+            node.add_leaf(add, data=Scope("add_account"))
+            manage = Text()
+            manage.append("⚙ ", style=f"bold {colors[AgentStatus.PLANNING]}")
+            manage.append("manage accounts", style="dim")
+            node.add_leaf(manage, data=Scope("manage_accounts"))
         if unassigned:
             node = root.add_leaf(label(f"Unregistered dirs ({unassigned})", None,
                                        active.get(None), attention.get(None, 0), True),
@@ -209,7 +239,13 @@ class ProjectSidebar(Vertical):
             if keep == node.data:
                 cursor_target = node
         if cursor_target is not None:
+            # tree.clear() parks the cursor on the first row and fires highlight
+            # events for it; ignore those until the cursor is back on ``keep``
+            self._settling = keep
+            self._settling_until = time.monotonic() + 0.5  # never swallow real input
             self.call_after_refresh(tree.move_cursor, cursor_target)
+        else:
+            self._settling = None
 
     # ------------------------------------------------------------ events
     def on_input_changed(self, event: Input.Changed) -> None:
@@ -220,8 +256,31 @@ class ProjectSidebar(Vertical):
         if event.input.id == "project-search":
             self.tree.focus()
 
+    def on_tree_node_selected(self, event: Tree.NodeSelected) -> None:
+        data = event.node.data
+        if not isinstance(data, Scope):
+            return
+        if data.kind == "add_account":
+            self.post_message(self.AddAccount())
+        elif data.kind == "manage_accounts":
+            self.post_message(self.ManageAccount(None))
+        elif data.kind == "account":
+            # a click both highlights and selects: the first click only filters;
+            # Enter, or clicking it again, opens its manager
+            scope, at = self._highlighted_at
+            if scope == data and time.monotonic() - at < 0.3:
+                return
+            self.post_message(self.ManageAccount(data.account))
+
     def on_tree_node_highlighted(self, event: Tree.NodeHighlighted) -> None:
         data = event.node.data
+        if self._settling is not None and time.monotonic() > self._settling_until:
+            self._settling = None
+        if self._settling is not None:  # a rebuild is restoring the cursor
+            if data == self._settling:
+                self._settling = None
+            return
         if isinstance(data, Scope) and data != self.scope:
+            self._highlighted_at = (data, time.monotonic())
             self.scope = data
             self.post_message(self.ScopeChanged(data))

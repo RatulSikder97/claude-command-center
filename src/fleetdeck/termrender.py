@@ -48,11 +48,14 @@ def char_style(ch) -> str:
 
 def _style(ch) -> str:
     parts = []
+    blank = not ch.data.strip()
     if ch.bold:
         parts.append("bold")
     if ch.italics:
         parts.append("italic")
-    if ch.underscore:
+    # TUIs often erase lines while underline is still set; real terminals don't
+    # draw underline on erased (blank) cells, so neither do we.
+    if ch.underscore and not blank:
         parts.append("underline")
     if ch.reverse:
         parts.append("reverse")

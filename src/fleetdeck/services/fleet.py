@@ -49,7 +49,9 @@ class Fleet:
         return self.get(getattr(agent, "account", None))
 
     def __iter__(self):
-        return iter(self.members.values())
+        # a snapshot: async loops over the fleet await between members, and an
+        # account can be added or removed meanwhile
+        return iter(list(self.members.values()))
 
     def __len__(self) -> int:
         return len(self.members)

@@ -200,6 +200,10 @@ class AgentDetails(Vertical):
         where.add_column(style="dim", no_wrap=True)
         where.add_column(overflow="ellipsis", no_wrap=True)
         where.add_row("Project", a.project_name or Text("unregistered", style="dim"))
+        proj_account = getattr(self.app, "_project", lambda _id: None)(a.project_id)
+        if proj_account is not None:
+            where.add_row("Project acct", Text(proj_account.account or "↳ follows active",
+                                               style="" if proj_account.account else "dim"))
         where.add_row("Branch", a.branch or "—")
         where.add_row("Path", shorten_path(a.cwd, 40))
         parts += [section(styler, "Workspace"), where]
@@ -261,7 +265,8 @@ class AgentDetails(Vertical):
                      hint_line(styler, [("x", "run again")]))
 
     # ---------------------------------------------------------- terminal
-    def set_terminal_bar(self, cwd: str | None, shell: str | None, alive: bool) -> None:
+    def set_terminal_bar(self, cwd: str | None, shell: str | None, alive: bool,
+                         account=None) -> None:
         styler = self.app.styler  # type: ignore[attr-defined]  # CommandCenterApp
         bar = Text(" ")
         if cwd is None:
@@ -272,6 +277,10 @@ class AgentDetails(Vertical):
             bar.append(shorten_path(cwd, 30), style="bold")
             if shell:
                 bar.append(f"  {os.path.basename(shell)}", style="dim")
+            if account is not None:  # the login `claude` uses in this shell
+                bar.append(f"  {account.icon} {account.name}", style=f"bold {(
+                    styler.colors[AgentStatus.PERMISSION] if account.provider == 'claude'
+                    else styler.colors[AgentStatus.RUNNING])}")
             focused = self.terminal.has_focus
             bar.append("   ctrl+] leave" if focused else "   ⏎ type here", style="dim")
         self.query_one("#term-bar", Static).update(bar)

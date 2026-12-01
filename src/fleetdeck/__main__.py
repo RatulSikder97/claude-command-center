@@ -25,6 +25,13 @@ def _parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="cmd")
     sub.add_parser("doctor", help="check the environment and Claude Code CLI")
     sub.add_parser("init-config", help="write a default config.yaml if none exists")
+    use = sub.add_parser("use", help="switch the account plain `claude` / `codex` use in your "
+                                     "terminals (and FleetDeck's active account)")
+    use.add_argument("account", nargs="?", help="account name (omit to show the current one)")
+    shs = sub.add_parser("shell-setup", help="install the shell hook that lets FleetDeck switch "
+                                             "your terminals' account")
+    shs.add_argument("--uninstall", action="store_true")
+    shs.add_argument("--shell", choices=["zsh", "bash"])
     acc = sub.add_parser("accounts", help="list Claude / Codex accounts and their login state")
     acc.add_argument("--discover", action="store_true",
                      help="also look for ~/.claude-* and ~/.codex-* folders")
@@ -125,6 +132,74 @@ def _accounts(config: Path, *, discover: bool, save: bool) -> int:
     return 0
 
 
+def _use(config: Path, name: str | None) -> int:
+    from . import shellenv
+
+    settings = load_settings(config)
+    accounts = settings.effective_accounts()
+    shell = shellenv.detect_shell()
+    hooked = bool(shell and shellenv.is_installed(shell))
+    if not name:
+        sel = shellenv.read_selection()
+        for provider in ("claude", "codex"):
+            names = [a.name for a in accounts if a.provider == provider]
+            if not names:
+                continue
+            current = sel.get(provider) if sel.get(provider) in names else next(
+                (a.name for a in accounts if a.provider == provider and not a.home), names[0])
+            print(f"{'claude' if provider == 'claude' else 'codex '} → {current}"
+                  f"   (accounts: {', '.join(names)})")
+        if not hooked:
+            print("\nTerminals aren't following yet: run `fleetdeck shell-setup` once.")
+        return 0
+    account = settings.account(name, accounts)
+    if account is None:
+        print(f"no account named {name!r}; known: {', '.join(a.name for a in accounts)}",
+              file=sys.stderr)
+        return 2
+    from .db import Store
+    store = Store(paths.db_path())
+    try:
+        shellenv.select(account, accounts, shellenv.project_map(store.list_projects(), accounts))
+    finally:
+        store.close()
+    settings.active_account = account.name
+    save_settings(settings, config)
+    cli = "claude" if account.provider == "claude" else "codex"
+    print(f"{account.icon} {account.name}: `{cli}` in your terminals uses "
+          f"{account.home or 'the default login'} (from the next prompt).")
+    if not hooked:
+        print("Run `fleetdeck shell-setup` once so your terminals follow this.")
+    return 0
+
+
+def _shell_setup(shell: str | None, *, uninstall: bool) -> int:
+    from . import shellenv
+
+    shell = shell or shellenv.detect_shell()
+    if shell is None:
+        print(f"Unsupported shell. Source {shellenv.env_file()} from your prompt hook.",
+              file=sys.stderr)
+        return 2
+    if uninstall:
+        removed = shellenv.uninstall(shell)
+        print(f"Removed from {shellenv.rc_file(shell)}." if removed else "Nothing to remove.")
+        return 0
+    if shellenv.is_installed(shell):
+        print(f"Already set up in {shellenv.rc_file(shell)}.")
+        return 0
+    print(f"This adds 3 lines to {shellenv.rc_file(shell)} (backup first):\n")
+    print(shellenv.rc_block(shell))
+    if input("Continue? [y/N] ").strip().lower() not in ("y", "yes"):
+        print("Cancelled.")
+        return 1
+    rc, backup = shellenv.install(shell)
+    print(f"Done. Backup: {backup}" if backup else "Done.")
+    print("Open a new terminal (or `source " + str(rc) + "`), then switch with "
+          "`fleetdeck use <account>` or Ctrl+A in FleetDeck.")
+    return 0
+
+
 def _demo_store():
     from .adapters.demo import demo_fleet, ensure_demo_workspace, seed_demo_tasks
     from .db import Store
@@ -165,6 +240,10 @@ def main(argv: list[str] | None = None) -> int:
         return _doctor(config)
     if args.cmd == "accounts":
         return _accounts(config, discover=args.discover, save=args.save)
+    if args.cmd == "use":
+        return _use(config, args.account)
+    if args.cmd == "shell-setup":
+        return _shell_setup(args.shell, uninstall=args.uninstall)
     if args.cmd == "init-config":
         if config.exists():
             print(f"{config} already exists")
@@ -203,15 +282,15 @@ def main(argv: list[str] | None = None) -> int:
         from .db import Store
         from .services.fleet import Fleet, Member
 
-        have = {"claude": shutil.which(settings.claude_binary) is not None,
-                "codex": shutil.which(settings.codex_binary) is not None}
-        accounts = [a for a in settings.effective_accounts(have["codex"]) if have[a.provider]]
-        if not accounts:
-            print(f"Neither Claude Code ({settings.claude_binary!r}) nor Codex "
-                  f"({settings.codex_binary!r}) was found on PATH.\n"
-                  "Install one, set claude_binary / codex_binary in config.yaml, or try "
-                  "`fleetdeck --demo`.", file=sys.stderr)
-            return 2
+        from .installer import find_binary
+
+        # start even if a CLI is missing: Ctrl+A → Add account installs it
+        for provider, attr in (("claude", "claude_binary"), ("codex", "codex_binary")):
+            found = find_binary(provider, getattr(settings, attr))
+            if found and shutil.which(getattr(settings, attr)) is None:
+                setattr(settings, attr, found)  # installed, just not on PATH yet
+        accounts = settings.effective_accounts(
+            find_binary("codex", settings.codex_binary) is not None)
         store = Store(paths.db_path())
         claude = ClaudeCLIBackend(settings.claude_binary, settings.command_timeout)
         runs_dir = paths.home_dir() / "runs"

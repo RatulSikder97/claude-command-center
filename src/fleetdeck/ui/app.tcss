@@ -245,17 +245,18 @@ ModalScreen {
 TemplatesModal .dialog TextArea { height: 1fr; }
 
 /* ----------------------------------------------------------- accounts */
-#account-list {
+#account-list, #project-account-list, #account-actions {
     height: auto;
     max-height: 24;
     background: transparent;
     margin: 1 0;
 }
-#account-list > ListItem {
+#account-list > ListItem, #project-account-list > ListItem, #account-actions > ListItem {
     padding: 0 1;
     background: transparent;
 }
-#account-list > ListItem.-highlight {
+#account-list > ListItem.-highlight, #project-account-list > ListItem.-highlight,
+#account-actions > ListItem.-highlight {
     background: $primary 18%;
 }
 #account-dialog .hint {

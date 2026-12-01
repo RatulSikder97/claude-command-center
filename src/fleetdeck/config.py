@@ -33,6 +33,7 @@ DEFAULT_KEYBINDINGS: dict[str, str] = {
     "follow_up": "m",
     "terminal": "ctrl+t",
     "switch_account": "ctrl+a",
+    "project_account": "u",
     "details_wider": "right_square_bracket",
     "details_narrower": "left_square_bracket",
     "sidebar_wider": "right_curly_bracket",
@@ -130,6 +131,9 @@ class Settings:
     # empty = automatic (your default Claude login, plus ChatGPT via Codex if installed)
     accounts: list[Account] = field(default_factory=list)
     active_account: str | None = None  # default account for new agents
+    # switching the active account also switches plain `claude` / `codex` in your
+    # other terminals (needs the one-time shell hook: `fleetdeck shell-setup`)
+    terminal_follows_active: bool = True
     command_timeout: float = 15.0
     default_model: str | None = None
     default_permission_mode: str = "default"
@@ -218,6 +222,8 @@ class Settings:
                     extra_env={str(k): os.path.expanduser(str(v)) for k, v in env.items()}))
         if data.get("active_account"):
             s.active_account = str(data["active_account"])
+        if "terminal_follows_active" in data:
+            s.terminal_follows_active = bool(data["terminal_follows_active"])
         if data.get("default_model"):
             s.default_model = str(data["default_model"])
         if "default_permission_mode" in data:

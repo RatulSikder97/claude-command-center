@@ -8,6 +8,7 @@ unchanged. Nothing here talks to Claude Code.
 from __future__ import annotations
 
 import asyncio
+import os
 import random
 import subprocess
 import time
@@ -79,7 +80,7 @@ def demo_fleet(workspace: list[tuple[str, str, str]], *, speed: float = 1.0,
     from ..services.fleet import Fleet, Member
     return Fleet([
         Member(Account("claude", "claude"), DemoBackend(workspace, speed=speed, seed=seed)),
-        Member(Account("work", "claude", "~/.claude-work"),
+        Member(Account("work", "claude", os.path.expanduser("~/.claude-work")),
                DemoBackend(workspace, speed=speed, seed=(seed or 0) + 1,
                            initial=WORK_SESSIONS, interactive=False)),
         Member(Account("chatgpt", "codex"),

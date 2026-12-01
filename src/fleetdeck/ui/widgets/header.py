@@ -23,6 +23,7 @@ class CenterHeader(Static):
     demo = reactive(False)
     account = reactive("")  # active account name ("" = single account: no chip)
     account_provider = reactive("claude")
+    account_project = reactive("")  # set when the chip shows a project's own account
 
     def on_mount(self) -> None:
         self.set_interval(1.0, self.refresh)
@@ -56,7 +57,10 @@ class CenterHeader(Static):
             icon, color = (("◆", orange) if self.account_provider == "claude"
                            else ("◎", green))
             t.append(f" {icon} ", style=f"bold {color} on {chip_bg}")
-            t.append(f"{self.account} ▾ ", style=f"bold on {chip_bg}")
+            t.append(f"{self.account}", style=f"bold on {chip_bg}")
+            if self.account_project:
+                t.append(f" · {self.account_project}", style=f"on {chip_bg}")
+            t.append(" ▾ ", style=f"bold on {chip_bg}")
             t.append(" ")
         t.append(" ")
         self._chip(t, f"● {self.active}", "active", green, chip_bg)

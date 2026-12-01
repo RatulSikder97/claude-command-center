@@ -18,7 +18,7 @@ async def run(
     argv: Sequence[str],
     *,
     cwd: str | None = None,
-    env: Mapping[str, str] | None = None,
+    env: Mapping[str, str | None] | None = None,
     timeout: float = 15.0,
     stdin_data: bytes | None = None,
     track: bool = True,
@@ -30,9 +30,12 @@ async def run(
     process out of kill_all(), for commands that must not die with the UI
     (e.g. `claude --bg`, which may still be handing off its session).
     """
-    full_env = dict(os.environ)
-    if env:
-        full_env.update(env)
+    full_env: dict[str, str] = dict(os.environ)
+    for key, value in (env or {}).items():  # None = make sure it's NOT set
+        if value is None:
+            full_env.pop(key, None)
+        else:
+            full_env[key] = value
     try:
         proc = await asyncio.create_subprocess_exec(
             *argv,

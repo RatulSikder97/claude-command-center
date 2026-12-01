@@ -21,6 +21,7 @@ from .widgets.agent_table import AgentTable
 class ProjectsView(Vertical):
     BINDINGS = [
         Binding("e", "app.edit_project", "Edit"),
+        Binding("u", "app.project_account", "Account"),
         Binding("delete,backspace", "app.remove_project", "Remove"),
     ]
 
@@ -30,7 +31,8 @@ class ProjectsView(Vertical):
 
     def on_mount(self) -> None:
         t = self.query_one(DataTable)
-        for key, label, w in [("pin", "", 2), ("name", "Name", 22), ("group", "Group", 9),
+        for key, label, w in [("pin", "", 2), ("name", "Name", 22), ("account", "Account", 12),
+                              ("group", "Group", 9),
                               ("env", "Env", 10), ("agents", "Active", 7),
                               ("queued", "Queued", 7), ("wt", "Worktree", 9),
                               ("test", "Test cmd", 16), ("path", "Path", 50)]:
@@ -53,7 +55,8 @@ class ProjectsView(Vertical):
             active = sum(1 for a in agents if a.project_id == p.id and a.status.is_active)
             queued = sum(1 for x in tasks if x.project_id == p.id
                          and x.status is TaskStatus.QUEUED)
-            t.add_row("★" if p.pinned else "", Text(p.name, style="bold"), p.group,
+            t.add_row("★" if p.pinned else "", Text(p.name, style="bold"),
+                      Text(p.account or "↳ active", style="" if p.account else "dim"), p.group,
                       p.environment, str(active or "·"), str(queued or "·"),
                       "always" if p.always_worktree else "auto",
                       p.test_command or "—", shorten_path(p.path, 50), key=str(p.id))

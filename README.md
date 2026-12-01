@@ -159,6 +159,48 @@ environments:
 
 ## Accounts
 
+**In the app:** press `Ctrl+A` (or pick **+ add account** in the sidebar) and choose
+**Add account**. Pick Claude Code or Codex (ChatGPT), give it a name, and
+FleetDeck:
+
+1. installs the CLI if it's missing, using the vendor's official installer.
+   It shows you the exact command and asks first, and never uses sudo;
+2. hands your terminal to the CLI's own sign-in (`claude auth login` /
+   `codex login`), using a separate config folder for that account;
+3. checks the sign-in worked, then saves the account and starts showing its agents.
+
+In the switcher, `l` signs an account in again and `Del` removes it from FleetDeck
+(it stays signed in on disk).
+
+**Switch your terminals too.** Run this once (or press `i` in the switcher):
+
+```bash
+fleetdeck shell-setup        # adds 3 guarded lines to ~/.zshrc or ~/.bashrc (backup first)
+```
+
+From then on, choosing an account (`Ctrl+A` → Enter, or `fleetdeck use work`)
+also switches plain `claude` / `codex` in **every open terminal** from its next
+prompt. `fleetdeck use` shows the current choice. Terminals started with their
+own `CLAUDE_CONFIG_DIR` / `CODEX_HOME` stay on that account. Tokens are never
+written to files. Undo with `fleetdeck shell-setup --uninstall`.
+
+**Manage accounts.** In the sidebar's Accounts group, a click filters the agent
+list; press Enter on an account (or click it again) to manage it: use it as the
+active account, sign in again, **sign out** (runs the CLI's own `claude auth
+logout` / `codex logout` for that account's folder only), show only its agents,
+or remove it from FleetDeck. "⚙ manage accounts" (or `Ctrl+A` with no project
+selected) lists them all; there `o` signs out, `l` signs in, `del` removes.
+Token accounts can't be signed out by a CLI: revoke the token in your account
+settings and delete its Keychain item yourself.
+
+**Per project.** Select a project (sidebar, Projects view, or one of its agents)
+and press `u` to choose its account. Its agents launch on that account, the
+sidebar shows a badge (`◆work`), and inside the project's folder plain
+`claude` / `codex` use it automatically. Leave the folder and your global choice
+applies again. "Follow the active account" undoes it.
+
+**From the shell:**
+
 ```bash
 fleetdeck accounts --discover          # finds ~/.claude-* and ~/.codex-* logins
 fleetdeck accounts --discover --save   # adds the signed-in ones to config.yaml

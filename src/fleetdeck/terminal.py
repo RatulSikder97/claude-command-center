@@ -84,7 +84,7 @@ class _Screen(pyte.Screen):
 
 
 class TerminalSession:
-    def __init__(self, cwd: str, *, env: dict[str, str] | None = None,
+    def __init__(self, cwd: str, *, env: dict[str, str | None] | None = None,
                  cols: int = 80, rows: int = 24, shell: str | None = None,
                  on_output: Callable[[], None] | None = None) -> None:
         self.cwd = cwd
@@ -98,8 +98,12 @@ class TerminalSession:
 
         master, slave = os.openpty()
         self._set_size(slave)
-        full_env = {**os.environ, **(env or {}), "TERM": "xterm-256color",
-                    "COLORTERM": "truecolor", "FLEETDECK_TERMINAL": "1"}
+        # None means "make sure this is NOT set" (e.g. a default-location account
+        # must not inherit CLAUDE_CONFIG_DIR from whoever started FleetDeck)
+        self.env_key = tuple(sorted((env or {}).items(), key=lambda kv: kv[0]))
+        full_env = {k: v for k, v in {**os.environ, **(env or {})}.items() if v is not None}
+        full_env.update({"TERM": "xterm-256color", "COLORTERM": "truecolor",
+                         "FLEETDECK_TERMINAL": "1"})
         full_env.pop("COLUMNS", None)
         full_env.pop("LINES", None)
         self.proc = subprocess.Popen(
@@ -220,8 +224,10 @@ class TerminalManager:
         return s
 
     def open(self, cwd: str, **kw) -> TerminalSession:
+        """The folder's shell; a new one if its environment (account) changed."""
         old = self.sessions.get(cwd)
-        if old is not None and old.alive:
+        key = tuple(sorted((kw.get("env") or {}).items(), key=lambda kv: kv[0]))
+        if old is not None and old.alive and old.env_key == key:
             return old
         if old is not None:
             old.close()

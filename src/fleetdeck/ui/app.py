@@ -73,6 +73,7 @@ _DESCRIPTIONS = {
     "details_wider": ("Wider", False), "details_narrower": ("Narrower", False),
     "sidebar_wider": ("Sidebar wider", False), "sidebar_narrower": ("Sidebar narrower", False),
     "zoom_details": ("Zoom", False), "switch_account": ("Account", False),
+    "project_account": ("Project account", False),
     "refresh": ("Refresh", False), "view_dashboard": ("Dashboard", False),
     "view_projects": ("Projects", False), "view_sessions": ("Sessions", False),
     "view_tasks": ("Tasks", False), "view_settings": ("Settings", False),
@@ -187,6 +188,12 @@ class CommandCenterApp(App):
             self.query_one(ActivityFeed).add(item)
         for err in self.settings.load_errors:
             self.log_activity("warning", f"config: {err}")
+        if not self.demo:
+            for provider, label in (("claude", "Claude Code"), ("codex", "Codex")):
+                if any(m.provider == provider for m in self.fleet) and \
+                        self._cli_path(provider) is None:
+                    self.log_activity("warning", f"{label} isn't installed. Press Ctrl+A → "
+                                      "Add account to install it and sign in.")
         self._get_version()
         self.query_one("#agents", AgentTable).focus()
         self._render_all()
@@ -271,43 +278,507 @@ class CommandCenterApp(App):
                 self.account_status[m.name] = AccountStatus(m.account, None, error=str(exc))
 
     # ---------------------------------------------------------- accounts
+    def _save_settings_quietly(self) -> None:
+        if not self.demo:
+            try:
+                save_settings(self.settings, self.config_path)
+            except OSError as exc:
+                self.notify(f"Couldn't save settings: {exc}", severity="error")
+
+    def _terminal_integration(self) -> str | None:
+        """The shell whose rc file has FleetDeck's hook, if any."""
+        from .. import shellenv
+        if self.demo:
+            return None
+        shell = shellenv.detect_shell()
+        return shell if shell and shellenv.is_installed(shell) else None
+
+    def _terminal_selection(self) -> dict[str, str]:
+        from .. import shellenv
+        return {} if self.demo else shellenv.read_selection()
+
+    def _terminal_account(self, provider: str) -> str | None:
+        """Which account plain `claude`/`codex` use in your terminals."""
+        chosen = self._terminal_selection().get(provider)
+        if chosen in self.fleet.members:
+            return chosen
+        # no selection: the CLI's own default location
+        return next((m.name for m in self.fleet if m.provider == provider
+                     and not m.account.home), None)
+
+    def _refresh_terminal_env(self, account=None) -> None:
+        """Rewrite terminal-env.sh (global choice + per-project folders)."""
+        from .. import shellenv
+        if self.demo:
+            return
+        accounts = [m.account for m in self.fleet]
+        try:
+            shellenv.select(account, accounts,
+                            shellenv.project_map(self.store.list_projects(), accounts))
+        except OSError as exc:
+            self.log_activity("warning", f"couldn't update terminal accounts: {exc}")
+
+    def action_project_account(self) -> None:
+        from .screens.modals import FOLLOW_ACTIVE, GLOBAL_SWITCH, ProjectAccountPicker
+        # the project you picked (sidebar / Projects view) beats the agent's project
+        project = self._project_in_focus() or self.selected_project
+        if project is None:
+            self.notify("Select a project first (sidebar, Projects view, or one of its "
+                        "agents).", severity="warning")
+            return
+
+        def done(choice: str | None) -> None:
+            if choice is None:
+                return
+            if choice == GLOBAL_SWITCH:
+                self._global_switcher()
+                return
+            account = None if choice == FOLLOW_ACTIVE else choice
+            if account == project.account:
+                return
+            self.store.update_project(project.id, account=account)
+            self._refresh_terminal_env()
+            if account is None:
+                msg = f"{project.name} now follows the active account"
+            else:
+                m = self.fleet.members[account]
+                msg = f"{project.name} → {m.account.icon} {account}"
+            self.log_activity("info", msg, project.id)
+            hint = "" if self._terminal_integration() or self.demo else \
+                " (press i in Ctrl+A to make terminals in that folder follow)"
+            self.notify(msg + hint, timeout=5)
+            self._render_all()  # reloads projects first…
+            self._update_account_chip()  # …so the chip reads the new account
+
+        self.push_screen(ProjectAccountPicker(project.name, project.account,
+                                              self._accounts_meta(), self.fleet.active_name),
+                         done)
+
+    def _activate_account(self, name: str) -> None:
+        from .. import shellenv
+        self.fleet.active_name = name
+        self.backend = self.fleet.active.backend
+        self.settings.active_account = name
+        self._save_settings_quietly()
+        self._update_account_chip()
+        m = self.fleet.active
+        label = "Claude Code" if m.provider == "claude" else "Codex"
+        self.log_activity("info", f"Active account: {m.account.icon} {name} ({label})")
+        if self.demo or not self.settings.terminal_follows_active:
+            self.notify(f"New agents will use {m.account.icon} {name}", timeout=3)
+            return
+        self._refresh_terminal_env(m.account)
+        if self._terminal_integration():
+            self.log_activity("success", f"Your terminals now use {name} for "
+                              f"`{'claude' if m.provider == 'claude' else 'codex'}` "
+                              "(from their next prompt)")
+            self.notify(f"{m.account.icon} {name}: FleetDeck and your terminals", timeout=4)
+        else:
+            self.notify(f"New agents will use {m.account.icon} {name}. To switch your other "
+                        "terminals too, press i in the account switcher (Ctrl+A).", timeout=8)
+
+    def _setup_terminals(self) -> None:
+        from .. import shellenv
+        if self.demo:
+            self.notify("Not available in demo mode.", severity="warning")
+            return
+        shell = shellenv.detect_shell()
+        if shell is None:
+            self.notify("Your shell isn't zsh or bash. Source "
+                        f"{shellenv.env_file()} from your shell's prompt hook instead.",
+                        severity="warning", timeout=10)
+            return
+        if shellenv.is_installed(shell):
+            self.notify(f"Already set up in {shellenv.rc_file(shell)}. Switch with Enter in "
+                        "the account switcher, or `fleetdeck use <account>`.", timeout=6)
+            return
+        rc = shellenv.rc_file(shell)
+
+        def done(ok: bool | None) -> None:
+            if not ok:
+                return
+            try:
+                rc_path, backup = shellenv.install(shell)
+            except OSError as exc:
+                self.notify(f"Couldn't set up: {exc}", severity="error")
+                return
+            self._refresh_terminal_env(self.fleet.active.account)
+            self.log_activity("success", f"Terminal accounts set up in {rc_path}"
+                              + (f" (backup: {backup.name})" if backup else ""))
+            self.notify("Done. New terminals follow the active account; open ones switch "
+                        f"after `source {rc_path}` (or just open a new tab).", timeout=10)
+
+        self.push_screen(ConfirmModal(
+            "Switch your terminals with FleetDeck?",
+            f"Adds these 3 lines to {rc} (a backup is saved first):\n\n"
+            f"{shellenv.rc_block(shell)}\n"
+            "Afterwards, plain `claude` / `codex` in your terminals use the account you pick "
+            "here (from the next prompt). Terminals started with their own "
+            "CLAUDE_CONFIG_DIR / CODEX_HOME are left alone. Undo any time with "
+            "`fleetdeck shell-setup --uninstall`.", "Set up", danger=False), done)
+
+    def _run_foreground(self, argv: list[str], env: dict[str, str], banner: str,
+                        *, pause: bool = False) -> int:
+        """Run an interactive command (installer, sign-in) in the real terminal
+        with the dashboard suspended. Without a terminal to hand over (tests,
+        some IDEs) it runs headless."""
+        from textual.app import SuspendNotSupported
+        full_env = {**os.environ, **env}
+        try:
+            with self.suspend():
+                print(f"\n  ◆ FleetDeck: {banner}\n  $ {' '.join(argv)}\n", flush=True)
+                try:
+                    code = subprocess.run(argv, env=full_env, check=False).returncode
+                except OSError as exc:
+                    print(f"  could not run: {exc}")
+                    code = 127
+                if pause:
+                    try:
+                        input(f"\n  {'✓ done' if code == 0 else f'✗ exit {code}'} · "
+                              "press Enter to return to FleetDeck ")
+                    except EOFError:
+                        pass
+                return code
+        except SuspendNotSupported:
+            try:
+                return subprocess.run(argv, env=full_env, check=False,
+                                      stdin=subprocess.DEVNULL, capture_output=True).returncode
+            except OSError:
+                return 127
+
+    def _cli_path(self, provider: str) -> str | None:
+        from ..installer import find_binary
+        configured = self.settings.claude_binary if provider == "claude" \
+            else self.settings.codex_binary
+        return find_binary(provider, configured)
+
+    def _ensure_cli(self, provider: str, install_argv: list[str] | None, then) -> None:
+        """Install the CLI if needed (after an explicit confirmation), then call
+        ``then(binary_path)``."""
+        from ..installer import PROVIDER_LABEL
+        path = self._cli_path(provider)
+        if path:
+            then(path)
+            return
+        if not install_argv:
+            self.notify(f"{PROVIDER_LABEL[provider]} isn't installed.", severity="error")
+            return
+        cmd = install_argv[2] if install_argv[:2] == ["/bin/bash", "-c"] else " ".join(install_argv)
+
+        def confirmed(ok: bool | None) -> None:
+            if not ok:
+                return
+            code = self._run_foreground(install_argv, {},
+                                        f"installing {PROVIDER_LABEL[provider]}", pause=True)
+            found = self._cli_path(provider)
+            if code != 0 or not found:
+                self.log_activity("error", f"Installing {PROVIDER_LABEL[provider]} failed "
+                                  f"(exit {code})")
+                self.notify(f"Install didn't finish (exit {code}). See the output in your "
+                            "terminal, or install it yourself and try again.",
+                            severity="error", timeout=10)
+                return
+            if provider == "claude":
+                self.settings.claude_binary = found
+            else:
+                self.settings.codex_binary = found
+            self._save_settings_quietly()
+            self.log_activity("success", f"Installed {PROVIDER_LABEL[provider]} ({found})")
+            then(found)
+
+        self.push_screen(ConfirmModal(
+            f"Install {PROVIDER_LABEL[provider]}?",
+            f"FleetDeck will run the official installer in this terminal:\n\n  {cmd}\n\n"
+            "No sudo. You'll see its output.", "Install", danger=False), confirmed)
+
+    def action_add_account(self) -> None:
+        from ..installer import install_plans
+        from .screens.modals import AddAccountForm, AddAccountRequest
+        installed = {p: self._cli_path(p) for p in ("claude", "codex")}
+        plans = {p: install_plans(p) for p in ("claude", "codex")}
+        taken = {m.name for m in self.fleet}
+        default_in_use = {m.provider for m in self.fleet if not m.account.home}
+
+        def done(req: AddAccountRequest | None) -> None:
+            if req is not None:
+                self._ensure_cli(req.provider, req.install_argv,
+                                 lambda binary: self._sign_in(req.provider, req.name, req.home,
+                                                              req.login_method, binary,
+                                                              new=True))
+
+        self.push_screen(AddAccountForm(taken=taken, default_in_use=default_in_use,
+                                        installed=installed, plans=plans), done)
+
+    def _sign_in(self, provider: str, name: str, home: str | None, method: str,
+                 binary: str, *, new: bool) -> None:
+        from ..config import Account
+        from ..installer import PROVIDER_LABEL, login_argv, prepare_home
+        prepare_home(home)
+        account = Account(name, provider, home)
+        existing = self.fleet.members.get(name)
+        if existing is not None:
+            account = existing.account
+        env = dict(existing.env if existing is not None else account.env)
+        code = self._run_foreground(login_argv(provider, binary, method), env,
+                                    f"signing in to {PROVIDER_LABEL[provider]} as {name!r}")
+        self._finish_sign_in(account, code, new=new)
+
+    @work(group="accounts", exclusive=False)
+    async def _finish_sign_in(self, account, code: int, *, new: bool) -> None:
+        from ..accounts import probe, resolve_env
+        env = await resolve_env(account)
+        status = await probe(account, env=env, claude_binary=self.settings.claude_binary,
+                             codex_binary=self.settings.codex_binary)
+        if not status.logged_in:
+            self.log_activity("warning", f"Account {account.name!r}: sign-in didn't complete "
+                              f"(exit {code})")
+            self.notify("Not signed in. Nothing was saved. Try again from the account "
+                        "switcher (Ctrl+A).", severity="warning", timeout=8)
+            return
+        self.account_status[account.name] = status
+        if new:
+            self._register_account(account, env)
+        self.log_activity("success", f"{account.icon} {account.name} signed in"
+                          + (f" as {status.label}" if status.label else ""))
+        self.notify(f"{account.icon} {account.name} is signed in", timeout=4)
+        self._render_all()
+        self.poll_now()
+
+    def _register_account(self, account, env: dict[str, str]) -> None:
+        from .. import paths
+        from ..adapters.claude_cli import ClaudeCLIBackend
+        from ..adapters.codex_cli import CodexBackend
+        from ..services.fleet import Member
+        if account.provider == "claude":
+            backend = next((m.backend for m in self.fleet if m.provider == "claude"
+                            and isinstance(m.backend, ClaudeCLIBackend)), None) \
+                or ClaudeCLIBackend(self.settings.claude_binary, self.settings.command_timeout)
+        else:
+            backend = CodexBackend(self.store, account.name, paths.home_dir() / "runs",
+                                   self.settings.codex_binary)
+        self.fleet.members[account.name] = Member(account, backend, env)
+        if not self.settings.accounts:  # materialise the automatic list before adding
+            self.settings.accounts = [m.account for m in self.fleet
+                                      if m.name != account.name]
+        self.settings.accounts.append(account)
+        self._save_settings_quietly()
+        self.monitor._members = lambda: list(self.fleet)  # poll every account from now on
+        self.query_one("#agents", AgentTable).set_show_account(len(self.fleet) > 1)
+        self._update_account_chip()
+        self._render_all()  # the sidebar's Accounts group lists it right away
+
+    def _login_account(self, name: str) -> None:
+        from ..installer import install_plans
+        member = self.fleet.members.get(name)
+        if member is None:
+            return
+        method = "claudeai" if member.provider == "claude" else "browser"
+        plans = install_plans(member.provider)
+        self._ensure_cli(member.provider, plans[0].argv if plans else None,
+                         lambda binary: self._sign_in(member.provider, name, member.account.home,
+                                                      method, binary, new=False))
+
+    def _remove_account(self, name: str) -> None:
+        if len(self.fleet) <= 1:
+            self.notify("Keep at least one account.", severity="warning")
+            return
+
+        def done(ok: bool | None) -> None:
+            if not ok:
+                return
+            if not self.settings.accounts:
+                self.settings.accounts = [m.account for m in self.fleet]
+            self.settings.accounts = [a for a in self.settings.accounts if a.name != name]
+            self.fleet.members.pop(name, None)
+            moved = [p for p in self.store.list_projects() if p.account == name]
+            for p in moved:  # those projects follow the active account again
+                self.store.update_project(p.id, account=None)
+            if moved:
+                self._refresh_terminal_env()
+            if self.fleet.active_name == name:
+                self.fleet.active_name = next(iter(self.fleet.members))
+                self.settings.active_account = self.fleet.active_name
+                self.backend = self.fleet.active.backend
+            self._save_settings_quietly()
+            self.monitor._members = lambda: list(self.fleet)
+            self.query_one("#agents", AgentTable).set_show_account(len(self.fleet) > 1)
+            self._update_account_chip()
+            self.log_activity("info", f"Removed account {name!r} from FleetDeck")
+            self._render_all()
+
+        self.push_screen(ConfirmModal(
+            f"Remove account {name!r}?",
+            "FleetDeck stops showing and using it. Projects set to it follow the active "
+            "account again. This doesn't sign it out (use Sign out first for that) or delete "
+            "its config folder; you can add it again later.", "Remove"), done)
+
     def _accounts_meta(self) -> list[tuple[str, str, str]]:
         return [(m.name, m.account.icon, m.provider) for m in self.fleet]
+
+    def _project_in_focus(self) -> Project | None:
+        """The project the user is looking at: picked in the sidebar or the
+        Projects view. (An agent's project doesn't count: too implicit.)"""
+        view = self.current_view
+        if view == "projects":
+            return self._project(self.query_one(ProjectsView).selected_project_id)
+        if view == "dashboard" and self.scope.kind == "project":
+            return self._project(self.scope.project_id)
+        return None
 
     def _update_account_chip(self) -> None:
         if not self._ui_alive():
             return
         header = self.query_one(CenterHeader)
-        active = self.fleet.active
-        header.account = active.name if len(self.fleet) > 1 else ""
-        header.account_provider = active.provider
+        project = self._project_in_focus()
+        member = (self.fleet.members.get(project.account) if project and project.account
+                  else None) or self.fleet.active
+        header.account = member.name if len(self.fleet) > 1 else ""
+        header.account_provider = member.provider
+        header.account_project = project.name if project and project.account else ""
 
     def action_switch_account(self) -> None:
-        from .screens.modals import AccountRow, AccountSwitcher
-        rows = []
-        for m in self.fleet:
-            st = self.account_status.get(m.name)
-            rows.append(AccountRow(
-                m.name, m.provider, m.account.icon, m.account.home,
-                getattr(st, "logged_in", None), getattr(st, "label", "") or "",
-                getattr(st, "detail", "") or getattr(st, "error", "") or ""))
+        """Ctrl+A follows what you're looking at: with a project selected it
+        changes only that project's account; otherwise the global default."""
+        if self._project_in_focus() is not None:
+            self.action_project_account()
+            return
+        self._global_switcher()
 
-        def done(name: str | None) -> None:
-            if not name or name == self.fleet.active_name:
+    def _account_row(self, m):
+        from .screens.modals import AccountRow
+        st = self.account_status.get(m.name)
+        return AccountRow(
+            m.name, m.provider, m.account.icon, m.account.home,
+            getattr(st, "logged_in", None), getattr(st, "label", "") or "",
+            getattr(st, "detail", "") or getattr(st, "error", "") or "",
+            terminal=(self._terminal_integration() is not None
+                      and self._terminal_account(m.provider) == m.name),
+            token=bool(m.account.token_keychain),
+            agents=sum(1 for a in self.snapshot.agents if a.account == m.name),
+            projects=tuple(p.name for p in self.projects if p.account == m.name))
+
+    def _manage_account(self, name: str) -> None:
+        from .screens.modals import AccountManager
+        from .widgets.sidebar import Scope
+        member = self.fleet.members.get(name)
+        if member is None:
+            return
+
+        def done(action: str | None) -> None:
+            if action == "activate":
+                self._activate_account(name)
+            elif action == "login":
+                self._login_account(name)
+            elif action == "logout":
+                self._logout_account(name)
+            elif action == "remove":
+                self._remove_account(name)
+            elif action == "all":
+                self._global_switcher()
+            elif action == "filter":
+                if self.current_view != "dashboard":
+                    self._switch("dashboard")
+                sidebar = self.query_one(ProjectSidebar)
+                sidebar.select_scope(Scope("account", account=name))
+                self.scope = sidebar.scope
+                self._update_account_chip()
+                self._render_all()
+
+        self.push_screen(AccountManager(self._account_row(member),
+                                        name == self.fleet.active_name), done)
+
+    def _logout_account(self, name: str) -> None:
+        """Sign out with the CLI's own command, for this account's folder only."""
+        from ..installer import find_binary
+        member = self.fleet.members.get(name)
+        if member is None:
+            return
+        acc = member.account
+        if acc.token_keychain:
+            self.notify(f"{name!r} signs in with a token from Keychain item "
+                        f"{acc.token_keychain!r}; there's no CLI sign-out for that. Revoke the "
+                        "token in your Claude account settings, then delete the Keychain item "
+                        "(FleetDeck never touches Keychain secrets).",
+                        severity="warning", timeout=12)
+            return
+        configured = (self.settings.claude_binary if member.provider == "claude"
+                      else self.settings.codex_binary)
+        binary = find_binary(member.provider, configured)
+        if binary is None:
+            self.notify(f"The {member.provider} CLI isn't installed, so there's nothing to "
+                        "sign out of.", severity="warning")
+            return
+        where = acc.home or ("~/.claude" if member.provider == "claude" else "~/.codex")
+        extra = ("\n\nThis is your DEFAULT login: plain `claude` in every terminal is signed "
+                 "out too." if not acc.home else "")
+        running = sum(1 for a in self.snapshot.agents if a.account == name and a.status.is_active)
+
+        def done(ok: bool | None) -> None:
+            if ok:
+                self._run_logout(name, binary)
+
+        self.push_screen(ConfirmModal(
+            f"Sign out of {acc.icon} {name}?",
+            f"Runs `{' '.join(self._logout_cmd(member.provider))}` for {where}. New agents "
+            f"can't start on it until you sign in again (Enter on the account → Sign in)."
+            + (f" {running} agent(s) on it are still running." if running else "") + extra,
+            "Sign out"), done)
+
+    @staticmethod
+    def _logout_cmd(provider: str) -> list[str]:
+        return ["claude", "auth", "logout"] if provider == "claude" else ["codex", "logout"]
+
+    @work(group="accounts", exclusive=False)
+    async def _run_logout(self, name: str, binary: str) -> None:
+        from ..accounts import probe, resolve_env
+        from ..installer import logout_argv
+        from ..proc import CommandNotFound
+        member = self.fleet.members.get(name)
+        if member is None:
+            return
+        acc = member.account
+        var = "CLAUDE_CONFIG_DIR" if member.provider == "claude" else "CODEX_HOME"
+        env: dict[str, str | None] = {var: acc.home or None}  # None: no inherited folder
+        try:
+            code, out, err = await run(logout_argv(member.provider, binary), env=env,
+                                       timeout=30)
+        except CommandNotFound:
+            code, out, err = 127, "", "CLI not found"
+        status = await probe(acc, env=await resolve_env(acc),
+                             claude_binary=self.settings.claude_binary,
+                             codex_binary=self.settings.codex_binary)
+        self.account_status[name] = status
+        if code == 0 and not status.logged_in:
+            self.log_activity("info", f"{acc.icon} {name} signed out")
+            self.notify(f"{acc.icon} {name} is signed out", timeout=4)
+        else:
+            msg = redact((err or out).strip().splitlines()[-1] if (err or out).strip() else "")
+            self.log_activity("warning", f"Sign-out of {name!r} didn't complete (exit {code})"
+                              + (f": {msg}" if msg else ""))
+            self.notify(f"Sign-out of {name!r} didn't complete" + (f": {msg}" if msg else ""),
+                        severity="warning", timeout=8)
+        self._render_all()
+
+    def _global_switcher(self) -> None:
+        from .screens.modals import AccountSwitcher
+        rows = [self._account_row(m) for m in self.fleet]
+
+        def done(result) -> None:
+            if not result:
                 return
-            self.fleet.active_name = name
-            self.backend = self.fleet.active.backend
-            self.settings.active_account = name
-            if not self.demo:
-                try:
-                    save_settings(self.settings, self.config_path)
-                except OSError:
-                    pass
-            self._update_account_chip()
-            m = self.fleet.active
-            self.log_activity("info", f"Active account: {m.account.icon} {name} "
-                              f"({'Claude Code' if m.provider == 'claude' else 'Codex'})")
-            self.notify(f"New agents will use {m.account.icon} {name}", timeout=3)
+            action, name = result
+            if action == "add":
+                self.action_add_account()
+            elif action == "login":
+                self._login_account(name)
+            elif action == "logout":
+                self._logout_account(name)
+            elif action == "remove":
+                self._remove_account(name)
+            elif action == "terminals":
+                self._setup_terminals()
+            elif action == "activate" and name != self.fleet.active_name:
+                self._activate_account(name)
 
         self.push_screen(AccountSwitcher(rows, self.fleet.active_name), done)
 
@@ -485,9 +956,16 @@ class CommandCenterApp(App):
         self.query_one("#activity").border_title = "Activity"
 
     def _terminal_target(self) -> tuple[str | None, Project | None]:
+        """Folder (and project) for the Terminal tab. The project you picked in
+        the sidebar / Projects view wins; a selected agent only counts if it
+        belongs to that project (then its worktree folder is used)."""
+        focus = self._project_in_focus()
         agent = self.selected_agent
-        if agent is not None and os.path.isdir(agent.cwd):
+        if agent is not None and os.path.isdir(agent.cwd) and \
+                (focus is None or agent.project_id == focus.id):
             return agent.cwd, self._project(agent.project_id)
+        if focus is not None and os.path.isdir(focus.path):
+            return focus.path, focus
         project = self.selected_project
         if project is not None and os.path.isdir(project.path):
             return project.path, project
@@ -508,9 +986,10 @@ class CommandCenterApp(App):
                                    "directory.", style="dim"))
             details.set_terminal_bar(None, None, False)
             return
-        env = {}
+        env: dict[str, str | None] = {}
         if project is not None:
             env = {**self.settings.env_for(project.environment), **project.env}
+        env.update(self._terminal_account_env(project))
         size = view.size
         try:
             session = self.terminals.open(cwd, env=env, cols=size.width or 80,
@@ -520,7 +999,51 @@ class CommandCenterApp(App):
             return
         if view.session is not session:
             view.attach(session)
-        details.set_terminal_bar(cwd, session.shell, session.alive)
+        claude = self._account_for(project, "claude")
+        details.set_terminal_bar(cwd, session.shell, session.alive,
+                                 account=claude.account if claude else None)
+
+    def _account_for(self, project, provider: str):
+        """Which account `claude` / `codex` should use for this project: its own
+        account if it has one for that CLI, else the active one, else the CLI's
+        default login."""
+        if project is not None and project.account in self.fleet.members:
+            m = self.fleet.members[project.account]
+            if m.provider == provider:
+                return m
+        if self.fleet.active.provider == provider:
+            return self.fleet.active
+        return next((m for m in self.fleet if m.provider == provider and not m.account.home),
+                    None)
+
+    def _terminal_account_env(self, project) -> dict[str, str | None]:
+        """Exact account env for an embedded shell. ``None`` unsets a variable so
+        nothing leaks in from FleetDeck's own environment, and the shell is pinned
+        so a FleetDeck shell hook in ~/.zshrc doesn't override it."""
+        env: dict[str, str | None] = {
+            "_FLEETDECK_PIN_CLAUDE": "1", "_FLEETDECK_PIN_CODEX": "1",
+            "_FLEETDECK_MANAGED_CLAUDE": None, "_FLEETDECK_MANAGED_CODEX": None,
+            "_FLEETDECK_SET_TOKEN": None,
+        }
+        claude = self._account_for(project, "claude")
+        codex = self._account_for(project, "codex")
+        env["CLAUDE_CONFIG_DIR"] = claude.account.home if claude and claude.account.home \
+            else None
+        env["CLAUDE_CODE_OAUTH_TOKEN"] = (claude.env.get("CLAUDE_CODE_OAUTH_TOKEN")
+                                          if claude else None)
+        env["CODEX_HOME"] = codex.account.home if codex and codex.account.home else None
+        return env
+
+    @on(ProjectSidebar.AddAccount)
+    def _sidebar_add_account(self) -> None:
+        self.action_add_account()
+
+    @on(ProjectSidebar.ManageAccount)
+    def _sidebar_manage_account(self, event: ProjectSidebar.ManageAccount) -> None:
+        if event.name is None:
+            self._global_switcher()
+        else:
+            self._manage_account(event.name)
 
     @on(TerminalView.Leave)
     def _terminal_leave(self) -> None:
@@ -771,6 +1294,7 @@ class CommandCenterApp(App):
     @_while_alive
     def _scope_changed(self, event: ProjectSidebar.ScopeChanged) -> None:
         self.scope = event.scope
+        self._update_account_chip()
         self._render_all()
 
     @on(Input.Changed, "#agent-filter")
@@ -789,6 +1313,11 @@ class CommandCenterApp(App):
     def _agent_highlighted(self) -> None:
         self._update_details()
         self._refresh_selected_logs()
+
+    @on(DataTable.RowHighlighted, "#projects-table")
+    @_while_alive
+    def _project_row_highlighted(self) -> None:
+        self._update_account_chip()
 
     @on(AgentTable.AttachRequested)
     @_while_alive
@@ -835,6 +1364,7 @@ class CommandCenterApp(App):
     def _switch(self, view: str) -> None:
         self.query_one("#views", ContentSwitcher).current = view
         self._render_all()
+        self._update_account_chip()
         target = {
             "dashboard": "#agents", "projects": "#projects-table",
             "sessions": "#sessions-table", "tasks": "#tasks-table", "settings": "#set-theme",
