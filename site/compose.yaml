@@ -22,6 +22,7 @@ services:
       traefik.http.routers.fleetdeck-site.rule: Host(`fleetdeck.nexis.sh`)
       traefik.http.routers.fleetdeck-site.tls: "true"
       traefik.http.routers.fleetdeck-site.tls.certresolver: letsencrypt
+      traefik.http.routers.fleetdeck-site.tls.domains[0].main: fleetdeck.nexis.sh
       traefik.http.routers.fleetdeck-site.service: fleetdeck-site
       traefik.http.services.fleetdeck-site.loadbalancer.server.port: "80"
 networks:
