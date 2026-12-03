@@ -9,9 +9,15 @@
 [![Python](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
+**[fleetdeck.nexis.sh](https://fleetdeck.nexis.sh)** · [Install](#install) · [Accounts](#accounts) · [Changelog](CHANGELOG.md)
+
 <img src="docs/images/demo.gif" alt="fleetdeck demo: dashboard, live logs, task queue, new agent, command palette" width="100%">
 
-`pipx install fleetdeck` · `fleetdeck --demo`
+```bash
+curl -fsSL https://fleetdeck.nexis.sh/install.sh | bash
+```
+
+or `uv tool install fleetdeck` · `pipx install fleetdeck`, then `fleetdeck --demo`
 
 </div>
 
@@ -52,15 +58,33 @@ private files.
 
 ## Install
 
+Pick whichever installer you already use; they all give you the same `fleetdeck` command.
+
+| Method | Install | Upgrade | Remove |
+|---|---|---|---|
+| Install script | `curl -fsSL https://fleetdeck.nexis.sh/install.sh \| bash` | run it again | `uv tool uninstall fleetdeck` (or `pipx uninstall`) |
+| [uv](https://docs.astral.sh/uv/) | `uv tool install fleetdeck` | `uv tool upgrade fleetdeck` | `uv tool uninstall fleetdeck` |
+| [pipx](https://pipx.pypa.io/) | `pipx install fleetdeck` | `pipx upgrade fleetdeck` | `pipx uninstall fleetdeck` |
+| pip (in a venv) | `pip install fleetdeck` | `pip install -U fleetdeck` | `pip uninstall fleetdeck` |
+
+The script uses uv if you have it, then pipx, then a private virtual
+environment in `~/.local/share/fleetdeck`. It never uses sudo;
+[read it](install.sh) first if you like.
+
+Then:
+
 ```bash
-pipx install fleetdeck        # or: uv tool install fleetdeck
-fleetdeck doctor                      # checks Python, git, the claude CLI
-fleetdeck --demo                      # try it with simulated agents
-fleetdeck                             # the real thing
+fleetdeck doctor     # checks Python, git, and the Claude Code / Codex CLIs
+fleetdeck --demo     # look around with simulated agents
+fleetdeck            # the real thing: p adds a project, n launches an agent
 ```
 
-Requires Python 3.12+, git, and [Claude Code](https://docs.claude.com/en/docs/claude-code)
-2.1+ (it uses `claude agents`, `--bg` and `attach`). Works on macOS and Linux.
+**Requirements:** macOS or Linux, Python 3.12+, git, and
+[Claude Code](https://docs.claude.com/en/docs/claude-code) 2.1+ (it uses
+`claude agents`, `--bg` and `attach`). The [Codex CLI](https://github.com/openai/codex)
+is optional, for ChatGPT agents. If a CLI is missing, FleetDeck still starts:
+`Ctrl+A` → **Add account** installs it with the vendor's official installer
+(after asking) and runs its own sign-in.
 
 <details>
 <summary>From source</summary>
@@ -91,7 +115,8 @@ fleetdeck add-project ~/code/side-project
 | `m` | Follow up on a finished agent | `z` | Pause / resume dispatch |
 | `Ctrl+T` | Terminal in the agent's directory (`Ctrl+]` leaves) | `←` `→` | Move between Projects · Agents · Details |
 | `[` `]` | Narrow / widen Details (or drag its edge) | `{` `}` | Narrow / widen Projects |
-| `\` | Zoom Details to full width | | |
+| `\` | Zoom Details to full width | `u` | Account for the selected project |
+| `Ctrl+A` | Accounts (or the selected project's account) | | |
 | `Ctrl+P` | Command palette | | |
 | `1`–`5` | Dashboard · Projects · Sessions · Tasks · Settings | `?` | Help |
 
@@ -158,6 +183,8 @@ environments:
 ```
 
 ## Accounts
+
+<img src="docs/images/accounts.png" alt="The account manager: status, folder, login type, and actions for one account" width="100%">
 
 **In the app:** press `Ctrl+A` (or pick **+ add account** in the sidebar) and choose
 **Add account**. Pick Claude Code or Codex (ChatGPT), give it a name, and
@@ -247,7 +274,7 @@ More in [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
 PRs welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). The test suite (unit,
 integration against a fake `claude` binary, and headless UI tests) runs in
-about 35 seconds without Claude Code installed.
+a few minutes without Claude Code or Codex installed.
 
 ## License
 

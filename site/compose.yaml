@@ -1,0 +1,29 @@
+# fleetdeck.nexis.sh: a static nginx site behind the server's Coolify Traefik proxy
+# (same routing pattern as the other *.nexis.sh apps on that box).
+services:
+  fleetdeck-site:
+    image: nginx:1.27-alpine
+    container_name: fleetdeck-site
+    restart: unless-stopped
+    volumes:
+      - ./public:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    networks: [coolify]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: coolify
+      traefik.http.middlewares.fleetdeck-site-https.redirectscheme.scheme: https
+      traefik.http.middlewares.fleetdeck-site-https.redirectscheme.permanent: "true"
+      traefik.http.routers.fleetdeck-site-http.entrypoints: http
+      traefik.http.routers.fleetdeck-site-http.rule: Host(`fleetdeck.nexis.sh`)
+      traefik.http.routers.fleetdeck-site-http.middlewares: fleetdeck-site-https
+      traefik.http.routers.fleetdeck-site-http.service: fleetdeck-site
+      traefik.http.routers.fleetdeck-site.entrypoints: https
+      traefik.http.routers.fleetdeck-site.rule: Host(`fleetdeck.nexis.sh`)
+      traefik.http.routers.fleetdeck-site.tls: "true"
+      traefik.http.routers.fleetdeck-site.tls.certresolver: letsencrypt
+      traefik.http.routers.fleetdeck-site.service: fleetdeck-site
+      traefik.http.services.fleetdeck-site.loadbalancer.server.port: "80"
+networks:
+  coolify:
+    external: true

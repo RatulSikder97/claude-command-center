@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Website:** [fleetdeck.nexis.sh](https://fleetdeck.nexis.sh), with install instructions for every method (source in `site/`, deployed with `site/deploy.sh`).
+- **One-line install:** `curl -fsSL https://fleetdeck.nexis.sh/install.sh | bash`. `install.sh` now installs the latest PyPI release when piped from the web, and the local source tree when run from a checkout.
+- README: every install method with upgrade and uninstall commands, the account manager, and the `u` / `Ctrl+A` keys.
+
 ## 0.3.1 — 2026-12-01
 
 - **Add account from the app** (`Ctrl+A` → Add account, or **+ add account** in the sidebar): choose Claude Code or Codex (ChatGPT) and a name. FleetDeck installs the CLI if it's missing (official installer, shown and confirmed first, no sudo), runs the CLI's own sign-in in your terminal with a separate config folder, verifies it, then saves and starts polling the account. No restart needed.
