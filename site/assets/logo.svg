@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <symbol id="mark" viewBox="0 0 64 64">
+    <path fill="#cba6f7" d="M6 6H14V30L26 42H38L50 30V6H58V44L44 58H20L6 44Z"/>
+    <polygon fill="#fab387" points="32,12 44,24 32,36 20,24"/>
+  </symbol>
+</svg>

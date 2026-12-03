@@ -8,6 +8,7 @@ services:
     volumes:
       - ./public:/usr/share/nginx/html:ro
       - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./headers.conf:/etc/nginx/snippets/headers.conf:ro
     networks: [coolify]
     labels:
       traefik.enable: "true"

@@ -1,6 +1,8 @@
 <div align="center">
 
-# ◆ FleetDeck
+<img src="docs/brand/fleetdeck-mark.svg" width="88" height="88" alt="FleetDeck logo">
+
+# FleetDeck
 
 **Mission control for coding agents: run, watch and steer Claude Code and Codex (ChatGPT) agents, across all your projects and accounts, from one terminal.**
 

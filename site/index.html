@@ -2,423 +2,362 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>FleetDeck: one screen for all your coding agents</title>
-<meta name="description" content="A terminal dashboard for Claude Code and Codex (ChatGPT) agents across all your projects and accounts. See which agent needs you, jump in, queue the next task.">
-<meta property="og:title" content="FleetDeck">
+<meta name="description" content="FleetDeck is an open-source terminal dashboard for Claude Code and Codex (ChatGPT) agents. See every agent across your projects and accounts, get pulled in only when one needs you, and queue the next task.">
+<link rel="canonical" href="https://fleetdeck.nexis.sh/">
+<meta name="theme-color" content="#1e1e2e">
+<meta name="color-scheme" content="dark light">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="FleetDeck">
+<meta property="og:title" content="FleetDeck: one screen for all your coding agents">
 <meta property="og:description" content="Run, watch and steer Claude Code and Codex agents across all your projects and accounts, from one terminal.">
-<meta property="og:image" content="https://fleetdeck.nexis.sh/assets/social-preview.png">
 <meta property="og:url" content="https://fleetdeck.nexis.sh/">
+<meta property="og:image" content="https://fleetdeck.nexis.sh/assets/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="FleetDeck: mission control for coding agents">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1l7 7-7 7-7-7z' fill='%23cba6f7'/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
-<style>
-:root {
-  /* FleetDeck's own theme (Catppuccin Mocha) */
-  --base: #1e1e2e; --mantle: #181825; --crust: #11111b; --surface: #313244; --overlay: #45475a;
-  --text: #cdd6f4; --subtext: #a6adc8; --muted: #7f849c;
-  --accent: #cba6f7;
-  --running: #a6e3a1; --waiting: #f9e2af; --permission: #fab387;
-  --completed: #89b4fa; --failed: #f38ba8;
-  --code-bg: #181825;
-  color-scheme: dark;
-}
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) {
-    /* Catppuccin Latte */
-    --base: #eff1f5; --mantle: #e6e9ef; --crust: #dce0e8; --surface: #ccd0da; --overlay: #bcc0cc;
-    --text: #4c4f69; --subtext: #5c5f77; --muted: #6c6f85;
-    --accent: #8839ef;
-    --running: #40a02b; --waiting: #b07a0c; --permission: #d55b0d;
-    --completed: #1e66f5; --failed: #d20f39;
-    --code-bg: #e6e9ef;
-    color-scheme: light;
-  }
-}
-* { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
-body {
-  margin: 0; background: var(--base); color: var(--text);
-  font: 400 1.0625rem/1.6 "Bricolage Grotesque", system-ui, sans-serif;
-  font-optical-sizing: auto;
-}
-a { color: var(--accent); text-underline-offset: 3px; }
-a:hover { text-decoration-thickness: 2px; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
-code, pre, kbd { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .88em; }
-code { background: var(--code-bg); padding: .1em .35em; border-radius: 4px; }
-kbd {
-  display: inline-block; min-width: 1.7em; text-align: center; padding: .05em .45em;
-  border: 1px solid var(--overlay); border-bottom-width: 2px; border-radius: 5px;
-  background: var(--mantle); color: var(--text);
-}
-img { max-width: 100%; height: auto; display: block; }
-
-.wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
-.prose { max-width: 68ch; }
-
-/* ------------------------------------------------------------ top bar */
-.top { display: flex; align-items: center; gap: 24px; padding-top: 20px; padding-bottom: 20px; }
-.brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 1.15rem;
-  color: var(--text); text-decoration: none; letter-spacing: -.01em; }
-.brand .gem { color: var(--accent); font-size: 1.1em; }
-.top nav { margin-left: auto; display: flex; gap: 22px; flex-wrap: wrap; font-size: .98rem; }
-.top nav a { color: var(--subtext); text-decoration: none; }
-.top nav a:hover { color: var(--text); }
-.version { font: 600 .78rem "JetBrains Mono", monospace; color: var(--muted);
-  border: 1px solid var(--overlay); border-radius: 99px; padding: 2px 9px; }
-
-/* ------------------------------------------------------------ hero */
-.hero { padding-top: 56px; padding-bottom: 40px; display: grid; gap: 40px; }
-.hero > *, .feature > * { min-width: 0; }
-.hero h1 {
-  font-size: clamp(2.4rem, 6.2vw, 4.6rem); line-height: 1.02; letter-spacing: -.035em;
-  font-weight: 800; margin: 0; max-width: 15ch;
-}
-.hero .lede { font-size: clamp(1.1rem, 2vw, 1.3rem); color: var(--subtext); margin: 18px 0 0; max-width: 58ch; }
-
-.cmd {
-  display: flex; align-items: stretch; max-width: 720px;
-  background: var(--crust); border: 1px solid var(--overlay); border-radius: 10px; overflow: hidden;
-}
-.cmd pre { margin: 0; padding: 15px 18px; overflow-x: auto; flex: 1; min-width: 0; color: var(--text); font-size: .95rem; }
-.cmd pre .p { color: var(--accent); user-select: none; }
-.copy {
-  font: 600 .85rem "Bricolage Grotesque", sans-serif; cursor: pointer;
-  background: var(--surface); color: var(--text); border: 0; border-left: 1px solid var(--overlay);
-  padding: 0 18px; min-width: 84px;
-}
-.copy:hover { background: var(--overlay); }
-.copy[data-done] { color: var(--running); }
-.alt { margin: 12px 0 0; color: var(--muted); font-size: .97rem; }
-
-/* the app itself, framed as a terminal window */
-.window {
-  border-radius: 12px; overflow: hidden; border: 1px solid var(--overlay);
-  background: #1e1e2e; box-shadow: 0 30px 80px -30px rgba(17, 17, 27, .6);
-}
-
-/* ------------------------------------------------------------ status legend: the app's own colours */
-.legend { display: flex; flex-wrap: wrap; gap: 10px 26px; margin: 28px 0 0; padding: 0; list-style: none;
-  font: 600 .92rem "JetBrains Mono", monospace; }
-.legend li { display: flex; gap: 8px; align-items: baseline; }
-.s-run { color: var(--running); } .s-wait { color: var(--waiting); } .s-perm { color: var(--permission); }
-.s-done { color: var(--completed); } .s-fail { color: var(--failed); }
-.legend-note { color: var(--muted); margin: 10px 0 0; font-size: .97rem; }
-
-/* ------------------------------------------------------------ sections */
-section { padding: 72px 0 8px; }
-h2 { font-size: clamp(1.7rem, 3.4vw, 2.4rem); letter-spacing: -.025em; line-height: 1.1; margin: 0 0 14px; font-weight: 800; }
-h3 { font-size: 1.15rem; margin: 30px 0 8px; letter-spacing: -.01em; }
-section > .wrap > p:first-of-type { color: var(--subtext); }
-
-/* install tabs */
-.tabs { margin-top: 26px; max-width: 760px; }
-.tablist { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--overlay); }
-.tablist button {
-  font: 600 .95rem "Bricolage Grotesque", sans-serif; color: var(--subtext); background: none;
-  border: 0; border-bottom: 2px solid transparent; padding: 9px 14px; margin-bottom: -1px; cursor: pointer;
-}
-.tablist button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
-.panel { padding: 18px 0 0; }
-.panel[hidden] { display: none; }
-.panel p { margin: 0 0 12px; color: var(--subtext); }
-.block { position: relative; margin: 0 0 12px; }
-.block pre {
-  margin: 0; background: var(--code-bg); border: 1px solid var(--surface); border-radius: 8px;
-  padding: 14px 16px; overflow-x: auto; line-height: 1.55;
-}
-.block .copy { position: absolute; top: 7px; right: 7px; border: 1px solid var(--overlay);
-  border-radius: 6px; padding: 4px 10px; min-width: 0; font-size: .8rem; }
-.c { color: var(--muted); }
-
-ol.steps { padding-left: 1.3em; max-width: 68ch; }
-ol.steps li { margin: 0 0 10px; padding-left: 4px; }
-ol.steps li::marker { color: var(--accent); font-weight: 800; }
-
-.req { display: grid; grid-template-columns: max-content 1fr; gap: 6px 22px; max-width: 760px; margin: 12px 0 0; }
-.req dt { font-weight: 600; }
-.req dd { margin: 0; color: var(--subtext); }
-
-/* features: text beside the real screen */
-.feature { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 44px; align-items: center; margin: 56px 0 0; }
-.feature.flip > :first-child { order: 2; }
-.feature h3 { margin-top: 0; font-size: 1.45rem; letter-spacing: -.02em; }
-.feature p { color: var(--subtext); margin: 0 0 10px; }
-.feature img { border-radius: 10px; border: 1px solid var(--overlay); }
-
-.keys { border-collapse: collapse; width: 100%; max-width: 760px; margin-top: 18px; }
-.keys td { padding: 9px 12px 9px 0; border-bottom: 1px solid var(--surface); vertical-align: top; overflow-wrap: anywhere; }
-.keys td:first-child { white-space: nowrap; width: 1%; padding-right: 22px; }
-
-.promise { list-style: none; padding: 0; max-width: 68ch; }
-.promise li { padding: 0 0 12px 30px; position: relative; color: var(--subtext); }
-.promise li::before { content: "◆"; position: absolute; left: 0; color: var(--accent); }
-.promise strong { color: var(--text); }
-
-footer { margin-top: 88px; padding: 30px 0 46px; border-top: 1px solid var(--surface); color: var(--muted); font-size: .92rem; }
-footer .row { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-bottom: 14px; }
-footer a { color: var(--subtext); }
-
-@media (max-width: 820px) {
-  .feature, .feature.flip { grid-template-columns: 1fr; gap: 20px; }
-  .feature.flip > :first-child { order: 0; }
-  .top nav { gap: 14px; }
-  .top nav .hide-sm { display: none; }
-  section { padding-top: 56px; }
-}
-@media (max-width: 520px) {
-  .wrap { padding-left: 16px; padding-right: 16px; }
-  .version { display: none; }
-  .top { gap: 12px; }
-  .cmd { flex-direction: column; }
-  .copy { border-left: 0; border-top: 1px solid var(--overlay); padding: 10px; }
-  .req { grid-template-columns: 1fr; gap: 2px; }
-  .req dd { margin-bottom: 10px; }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .window { animation: rise .7s cubic-bezier(.2, .7, .2, 1) both .15s; }
-  @keyframes rise { from { opacity: 0; transform: translateY(18px); } }
-}
-</style>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="preload" href="/assets/fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css?v=dev">
+<script src="/assets/theme.js?v=dev"></script>
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"FleetDeck",
+ "applicationCategory":"DeveloperApplication","operatingSystem":"macOS, Linux",
+ "description":"A terminal dashboard for running, watching and steering Claude Code and Codex coding agents across projects and accounts.",
+ "url":"https://fleetdeck.nexis.sh/","downloadUrl":"https://pypi.org/project/fleetdeck/",
+ "license":"https://opensource.org/licenses/MIT",
+ "offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}
+</script>
 </head>
 <body>
+<a class="skip" href="#main">Skip to content</a>
 
-<header class="wrap top">
-  <a class="brand" href="#"><span class="gem" aria-hidden="true">◆</span>FleetDeck</a>
-  <span class="version">v0.3.1</span>
-  <nav aria-label="Main">
-    <a href="#install">Install</a>
-    <a href="#features" class="hide-sm">Features</a>
-    <a href="#accounts" class="hide-sm">Accounts</a>
-    <a href="https://github.com/RatulSikder97/fleetdeck">GitHub</a>
-    <a href="https://pypi.org/project/fleetdeck/">PyPI</a>
-  </nav>
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="FleetDeck home">
+      <svg width="28" height="28" aria-hidden="true"><use href="/assets/logo.svg#mark"></use></svg>
+      FleetDeck
+    </a>
+    <a class="version" href="https://github.com/RatulSikder97/fleetdeck/blob/main/CHANGELOG.md" data-version>v0.3.1</a>
+    <nav class="nav" aria-label="Main">
+      <a href="#how" class="hide-sm">How it works</a>
+      <a href="#features" class="hide-sm">Features</a>
+      <a href="#install">Install</a>
+      <a href="#faq" class="hide-sm">FAQ</a>
+      <a class="gh" href="https://github.com/RatulSikder97/fleetdeck" aria-label="FleetDeck on GitHub">
+        <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+        <span>GitHub</span><span class="stars" data-stars hidden></span>
+      </a>
+      <button class="icon-btn theme-toggle" type="button" aria-label="Switch theme">
+        <svg class="sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+        <svg class="moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+      </button>
+    </nav>
+  </div>
 </header>
 
-<main>
-<div class="wrap hero">
-  <div>
-    <h1>Every coding agent you're running, on one screen.</h1>
-    <p class="lede">FleetDeck is a terminal dashboard for Claude Code and Codex (ChatGPT) agents
-      across all your projects and accounts. See which agent needs you, jump straight into it,
-      and queue the next task, without hunting through terminal tabs.</p>
-  </div>
-
-  <div>
-    <div class="cmd">
-      <pre><span class="p">$ </span><span id="oneliner">curl -fsSL https://fleetdeck.nexis.sh/install.sh | bash</span></pre>
-      <button class="copy" type="button" data-copy="#oneliner">Copy</button>
+<main id="main">
+  <div class="wrap hero">
+    <div>
+      <h1>Every coding agent you're running, on one screen.</h1>
+      <p class="lede">FleetDeck is an open-source terminal dashboard for Claude Code and Codex agents.
+        It watches every agent across your projects and accounts, and pulls you in only when one
+        needs an answer.</p>
+      <div class="cmd">
+        <pre><span class="prompt" aria-hidden="true">$ </span><code id="cmd-hero">curl -fsSL https://fleetdeck.nexis.sh/install.sh | bash</code></pre>
+        <button class="copy icon" type="button" data-copy="cmd-hero" aria-label="Copy install command" title="Copy">
+          <svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
+          <svg class="ok" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+          <span class="label" aria-live="polite">Copy</span>
+        </button>
+      </div>
+      <p class="hero-note">Free and open source (MIT). For macOS and Linux. Prefer a package manager? <a href="#install">Install with uv, pipx or pip</a>.</p>
     </div>
-    <p class="alt">Or <code>uv tool install fleetdeck</code>, or <code>pipx install fleetdeck</code>. Then run <code>fleetdeck --demo</code> to look around with simulated agents.</p>
+
+    <figure class="board-wrap">
+      <div class="board" role="img" aria-label="Illustration: a list of agents re-sorting itself as their statuses change, with the agent that needs permission moving to the top">
+        <div class="board-bar" aria-hidden="true">
+          <span class="title">Agents</span>
+          <span class="stats"><span class="need" id="board-need"></span><span class="act" id="board-active"></span></span>
+        </div>
+        <ol id="board-list" aria-hidden="true"></ol>
+        <div class="toast" id="board-toast" aria-hidden="true"></div>
+      </div>
+      <figcaption class="board-caption">When an agent hits a permission prompt or asks a question, it rises to the top and you get a notification.</figcaption>
+    </figure>
   </div>
 
-  <div class="window" role="img" aria-label="FleetDeck running: the project sidebar, the agent list sorted by status, and the details panel">
-    <img src="assets/demo.gif" width="1280" height="610" alt="">
-  </div>
+  <figure class="wrap proof">
+    <div class="window">
+      <video autoplay muted loop playsinline preload="metadata" poster="/assets/demo-poster.webp" width="1280" height="610" aria-label="Recording of FleetDeck: the dashboard, live logs, the task queue, launching an agent and the command palette">
+        <source src="/assets/demo.webm" type="video/webm">
+        <source src="/assets/demo.mp4" type="video/mp4">
+      </video>
+    </div>
+    <figcaption>The real app, recorded. Run <code>fleetdeck --demo</code> to try it with simulated agents.</figcaption>
+  </figure>
 
-  <div>
-    <ul class="legend" aria-label="Agent statuses">
-      <li class="s-perm">▲ Permission required</li>
-      <li class="s-wait">◐ Waiting for input</li>
-      <li class="s-run">● Running</li>
-      <li class="s-done">✓ Completed</li>
-      <li class="s-fail">✗ Failed</li>
-    </ul>
-    <p class="legend-note">Statuses come straight from <code>claude agents --json</code>. Agents that need you sort to the top and send a notification.</p>
-  </div>
-</div>
+  <section class="section" id="how" aria-labelledby="how-h">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="how-h">How it works</h2>
+        <p>FleetDeck drives the public <code>claude</code> and <code>codex</code> command-line tools with the logins you already have. No extra API keys.</p>
+      </div>
+      <ol class="steps">
+        <li>
+          <h3>Add your projects</h3>
+          <p>Press <kbd>p</kbd> in the app, or run <code>fleetdeck add-project ~/code/api</code>. Group them into office and personal, and pin the busy ones.</p>
+        </li>
+        <li>
+          <h3>Launch or queue agents</h3>
+          <p><kbd>n</kbd> starts an agent now. <kbd>a</kbd> queues a task that starts when a slot frees up, four at a time by default.</p>
+        </li>
+        <li>
+          <h3>Answer only when asked</h3>
+          <p>Agents that hit a permission prompt or a question rise to the top. Press <kbd>Enter</kbd> to jump into that session, answer, and come back.</p>
+        </li>
+      </ol>
+    </div>
+  </section>
 
-<section id="install">
-  <div class="wrap">
-    <h2>Install</h2>
-    <p class="prose">FleetDeck is a Python command-line app. Pick whichever installer you already use; they all give you the same <code>fleetdeck</code> command.</p>
-
-    <div class="tabs">
-      <div class="tablist" role="tablist" aria-label="Install method">
-        <button role="tab" id="t-script" aria-controls="p-script" aria-selected="true">Install script</button>
-        <button role="tab" id="t-uv" aria-controls="p-uv" aria-selected="false" tabindex="-1">uv</button>
-        <button role="tab" id="t-pipx" aria-controls="p-pipx" aria-selected="false" tabindex="-1">pipx</button>
-        <button role="tab" id="t-pip" aria-controls="p-pip" aria-selected="false" tabindex="-1">pip</button>
-        <button role="tab" id="t-src" aria-controls="p-src" aria-selected="false" tabindex="-1">From source</button>
+  <section class="section" id="features" aria-labelledby="features-h">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="features-h">Built for the afternoon you have six agents going</h2>
       </div>
 
-      <div class="panel" role="tabpanel" id="p-script" aria-labelledby="t-script">
-        <p>Uses uv if you have it, then pipx, then a private virtual environment in <code>~/.local/share/fleetdeck</code>. No sudo. <a href="install.sh">Read the script</a> first if you like.</p>
-        <div class="block"><pre id="c1">curl -fsSL https://fleetdeck.nexis.sh/install.sh | bash</pre><button class="copy" type="button" data-copy="#c1">Copy</button></div>
+      <div class="feature">
+        <div class="feature-text">
+          <h3>See who needs you, at a glance</h3>
+          <p>Every agent in every registered project, with its real status, branch, task and account, straight from <code>claude agents --json</code>. If the CLI doesn't report a value, you see a dash instead of a guess.</p>
+          <ul>
+            <li>Permission prompts and questions sort to the top</li>
+            <li>Desktop notification, terminal bell or a quiet toast</li>
+            <li>Filter by project, group, account or text</li>
+          </ul>
+        </div>
+        <button class="shot" type="button" data-full="/assets/dashboard.webp" aria-label="Enlarge screenshot: the dashboard">
+          <img src="/assets/dashboard-900.webp" srcset="/assets/dashboard-900.webp 900w, /assets/dashboard.webp 1600w" sizes="(max-width: 980px) 100vw, 640px" width="1600" height="763" loading="lazy" decoding="async" alt="The dashboard: projects on the left, agents sorted by status in the middle, details of the selected agent on the right">
+        </button>
       </div>
-      <div class="panel" role="tabpanel" id="p-uv" aria-labelledby="t-uv" hidden>
-        <p>Installs FleetDeck as an isolated tool. uv fetches a suitable Python if you don't have 3.12+.</p>
-        <div class="block"><pre id="c2">uv tool install fleetdeck</pre><button class="copy" type="button" data-copy="#c2">Copy</button></div>
-        <p>Upgrade with <code>uv tool upgrade fleetdeck</code>, remove with <code>uv tool uninstall fleetdeck</code>.</p>
+
+      <div class="feature flip">
+        <div class="feature-text">
+          <h3>Queue work and let it run</h3>
+          <p>Each project gets a task queue with priorities, templates and a concurrency cap. When an agent finishes, the next task starts on its own.</p>
+          <ul>
+            <li>Chain tasks: B starts only after A succeeds</li>
+            <li>A second agent in the same repo gets its own git worktree</li>
+            <li>Pause and resume dispatch with <kbd>z</kbd></li>
+          </ul>
+        </div>
+        <button class="shot" type="button" data-full="/assets/tasks.webp" aria-label="Enlarge screenshot: the task queue">
+          <img src="/assets/tasks-900.webp" srcset="/assets/tasks-900.webp 900w, /assets/tasks.webp 1600w" sizes="(max-width: 980px) 100vw, 640px" width="1600" height="763" loading="lazy" decoding="async" alt="The task queue with queued, running and completed tasks">
+        </button>
       </div>
-      <div class="panel" role="tabpanel" id="p-pipx" aria-labelledby="t-pipx" hidden>
-        <div class="block"><pre id="c3">pipx install fleetdeck</pre><button class="copy" type="button" data-copy="#c3">Copy</button></div>
-        <p>Upgrade with <code>pipx upgrade fleetdeck</code>, remove with <code>pipx uninstall fleetdeck</code>.</p>
+
+      <div class="feature">
+        <div class="feature-text">
+          <h3>A real terminal for every agent</h3>
+          <p><kbd>Ctrl</kbd>+<kbd>T</kbd> opens a shell in the selected agent's folder or worktree, right inside the details panel, signed in as that project's account.</p>
+          <ul>
+            <li>Follow up on a finished agent with <kbd>m</kbd>; it continues the same conversation</li>
+            <li>Live logs with <kbd>Space</kbd>, git diff with <kbd>d</kbd>, tests with <kbd>x</kbd></li>
+            <li>Secrets are redacted before anything is shown</li>
+          </ul>
+        </div>
+        <button class="shot" type="button" data-full="/assets/terminal.webp" aria-label="Enlarge screenshot: the built-in terminal">
+          <img src="/assets/terminal-900.webp" srcset="/assets/terminal-900.webp 900w, /assets/terminal.webp 1600w" sizes="(max-width: 980px) 100vw, 640px" width="1600" height="763" loading="lazy" decoding="async" alt="A shell running inside the details panel, in the agent's working directory">
+        </button>
       </div>
-      <div class="panel" role="tabpanel" id="p-pip" aria-labelledby="t-pip" hidden>
-        <p>Inside a virtual environment you manage yourself:</p>
-        <div class="block"><pre id="c4">python3.12 -m venv ~/.venvs/fleetdeck
+
+      <div class="feature flip" id="accounts">
+        <div class="feature-text">
+          <h3>All your accounts, side by side</h3>
+          <p>Connect several Claude Code logins and ChatGPT through the Codex CLI. Their agents appear together, and each project can use its own account.</p>
+          <ul>
+            <li>Add an account in the app: it installs the CLI if needed and runs its own sign-in</li>
+            <li>Sign in, sign out or switch from the sidebar</li>
+            <li>Plain <code>claude</code> in a project folder follows that project's account</li>
+          </ul>
+        </div>
+        <button class="shot" type="button" data-full="/assets/accounts.webp" aria-label="Enlarge screenshot: the account manager">
+          <img src="/assets/accounts-900.webp" srcset="/assets/accounts-900.webp 900w, /assets/accounts.webp 1600w" sizes="(max-width: 980px) 100vw, 640px" width="1600" height="930" loading="lazy" decoding="async" alt="The account manager for an account named work, showing its status, folder and actions">
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="install" aria-labelledby="install-h">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="install-h">Install</h2>
+        <p>Pick the installer you already use. They all give you the same <code>fleetdeck</code> command.</p>
+      </div>
+      <div class="install-grid">
+        <div>
+          <div class="tablist" role="tablist" aria-label="Install method">
+            <button role="tab" id="t-script" aria-controls="p-script" aria-selected="true">Install script</button>
+            <button role="tab" id="t-uv" aria-controls="p-uv" aria-selected="false" tabindex="-1">uv</button>
+            <button role="tab" id="t-pipx" aria-controls="p-pipx" aria-selected="false" tabindex="-1">pipx</button>
+            <button role="tab" id="t-pip" aria-controls="p-pip" aria-selected="false" tabindex="-1">pip</button>
+            <button role="tab" id="t-src" aria-controls="p-src" aria-selected="false" tabindex="-1">From source</button>
+          </div>
+
+          <div class="panel" role="tabpanel" id="p-script" aria-labelledby="t-script" tabindex="0">
+            <p>Uses uv if you have it, then pipx, then a private environment in <code>~/.local/share/fleetdeck</code>. Never uses sudo. <a href="/install.sh">Read the script</a> before you run it.</p>
+            <div class="cmd"><pre><code id="cmd-script">curl -fsSL https://fleetdeck.nexis.sh/install.sh | bash</code></pre><button class="copy" type="button" data-copy="cmd-script" aria-label="Copy"><span class="label">Copy</span></button></div>
+            <dl class="meta"><dt>Upgrade</dt><dd>Run it again</dd><dt>Remove</dt><dd><code>uv tool uninstall fleetdeck</code> or <code>pipx uninstall fleetdeck</code></dd></dl>
+          </div>
+          <div class="panel" role="tabpanel" id="p-uv" aria-labelledby="t-uv" tabindex="0" hidden>
+            <p>Installs FleetDeck as an isolated tool. uv fetches Python 3.12 for you if needed.</p>
+            <div class="cmd"><pre><code id="cmd-uv">uv tool install fleetdeck</code></pre><button class="copy" type="button" data-copy="cmd-uv" aria-label="Copy"><span class="label">Copy</span></button></div>
+            <dl class="meta"><dt>Upgrade</dt><dd><code>uv tool upgrade fleetdeck</code></dd><dt>Remove</dt><dd><code>uv tool uninstall fleetdeck</code></dd></dl>
+          </div>
+          <div class="panel" role="tabpanel" id="p-pipx" aria-labelledby="t-pipx" tabindex="0" hidden>
+            <p>Installs FleetDeck in its own environment with pipx.</p>
+            <div class="cmd"><pre><code id="cmd-pipx">pipx install fleetdeck</code></pre><button class="copy" type="button" data-copy="cmd-pipx" aria-label="Copy"><span class="label">Copy</span></button></div>
+            <dl class="meta"><dt>Upgrade</dt><dd><code>pipx upgrade fleetdeck</code></dd><dt>Remove</dt><dd><code>pipx uninstall fleetdeck</code></dd></dl>
+          </div>
+          <div class="panel" role="tabpanel" id="p-pip" aria-labelledby="t-pip" tabindex="0" hidden>
+            <p>Inside a virtual environment you manage yourself:</p>
+            <div class="cmd"><pre><code id="cmd-pip">python3.12 -m venv ~/.venvs/fleetdeck
 ~/.venvs/fleetdeck/bin/pip install fleetdeck
-~/.venvs/fleetdeck/bin/fleetdeck</pre><button class="copy" type="button" data-copy="#c4">Copy</button></div>
-        <p>Upgrade with <code>pip install -U fleetdeck</code> in the same environment.</p>
-      </div>
-      <div class="panel" role="tabpanel" id="p-src" aria-labelledby="t-src" hidden>
-        <div class="block"><pre id="c5">git clone https://github.com/RatulSikder97/fleetdeck
-cd fleetdeck && ./install.sh</pre><button class="copy" type="button" data-copy="#c5">Copy</button></div>
+~/.venvs/fleetdeck/bin/fleetdeck</code></pre><button class="copy" type="button" data-copy="cmd-pip" aria-label="Copy"><span class="label">Copy</span></button></div>
+            <dl class="meta"><dt>Upgrade</dt><dd><code>pip install -U fleetdeck</code> in that environment</dd></dl>
+          </div>
+          <div class="panel" role="tabpanel" id="p-src" aria-labelledby="t-src" tabindex="0" hidden>
+            <p>Clone the repository and install the working tree:</p>
+            <div class="cmd"><pre><code id="cmd-src">git clone https://github.com/RatulSikder97/fleetdeck
+cd fleetdeck && ./install.sh</code></pre><button class="copy" type="button" data-copy="cmd-src" aria-label="Copy"><span class="label">Copy</span></button></div>
+          </div>
+        </div>
+
+        <aside class="aside-card" aria-label="After installing">
+          <h3>Then</h3>
+          <ol class="then">
+            <li><code>fleetdeck doctor</code> checks your setup</li>
+            <li><code>fleetdeck --demo</code> lets you learn the keys on simulated agents</li>
+            <li><code>fleetdeck</code> starts the real thing</li>
+          </ol>
+          <h3>You'll need</h3>
+          <ul class="req">
+            <li><strong>macOS or Linux</strong> with Python 3.12+ and git</li>
+            <li><strong>Claude Code 2.1+</strong>, signed in as usual</li>
+            <li><strong>Codex CLI</strong> for ChatGPT agents (optional)</li>
+          </ul>
+          <h3>Missing a CLI?</h3>
+          <p class="aside-p">FleetDeck still starts. <kbd>Ctrl</kbd>+<kbd>A</kbd> → Add account installs it with the vendor's official installer, after asking, and runs its sign-in.</p>
+        </aside>
       </div>
     </div>
+  </section>
 
-    <h3>Then</h3>
-    <ol class="steps">
-      <li><code>fleetdeck doctor</code> checks Python, git and the Claude Code and Codex CLIs.</li>
-      <li><code>fleetdeck --demo</code> opens the dashboard with simulated agents, so you can learn the keys without touching real work.</li>
-      <li><code>fleetdeck</code> starts the real thing. Press <kbd>p</kbd> to add a project and <kbd>n</kbd> to launch an agent in it.</li>
-    </ol>
+  <section class="section" id="keys" aria-labelledby="keys-h">
+    <div class="wrap">
+      <div class="section-head"><h2 id="keys-h">Keys worth learning first</h2></div>
+      <dl class="keys">
+        <div><dt><kbd>n</kbd></dt><dd>New agent in the selected project</dd></div>
+        <div><dt><kbd>Enter</kbd></dt><dd>Jump into the agent's session</dd></div>
+        <div><dt><kbd>a</kbd></dt><dd>Queue a task</dd></div>
+        <div><dt><kbd>m</kbd></dt><dd>Follow up on a finished agent</dd></div>
+        <div><dt><kbd>Space</kbd></dt><dd>Preview live logs</dd></div>
+        <div><dt><kbd>Ctrl</kbd>+<kbd>T</kbd></dt><dd>Terminal in the agent's folder</dd></div>
+        <div><dt><kbd>Ctrl</kbd>+<kbd>A</kbd></dt><dd>Accounts, or the selected project's account</dd></div>
+        <div><dt><kbd>Ctrl</kbd>+<kbd>P</kbd></dt><dd>Command palette, for everything else</dd></div>
+      </dl>
+      <p class="keys-note">Press <kbd>?</kbd> in the app for every key. All of them can be rebound in <code>~/.config/fleetdeck/config.yaml</code>.</p>
+    </div>
+  </section>
 
-    <h3>Requirements</h3>
-    <dl class="req">
-      <dt>System</dt><dd>macOS or Linux, Python 3.12 or newer, git</dd>
-      <dt>Claude Code</dt><dd>2.1 or newer, signed in with your usual subscription or API login</dd>
-      <dt>Codex CLI</dt><dd>Optional, for ChatGPT agents</dd>
-      <dt>Missing a CLI?</dt><dd>FleetDeck still starts. <kbd>Ctrl</kbd>+<kbd>A</kbd> → Add account installs it with the vendor's official installer (after asking) and runs its own sign-in.</dd>
-    </dl>
-  </div>
-</section>
+  <section class="section" id="safety" aria-labelledby="safety-h">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="safety-h">What FleetDeck will never do</h2>
+        <p>It sits on top of tools that can change your code, so it is deliberately conservative.</p>
+      </div>
+      <ul class="promises">
+        <li><h3>Approve anything for you</h3><p>You answer permission prompts yourself, inside Claude Code. No bypass flags are ever passed to Claude Code or Codex.</p></li>
+        <li><h3>Store your tokens</h3><p>Logins stay with the CLIs. Keychain tokens are read when needed and never written to config, the database or logs.</p></li>
+        <li><h3>Invent numbers</h3><p>No made-up progress bars or cost estimates. If the CLI doesn't report it, FleetDeck doesn't show it.</p></li>
+        <li><h3>Hold your agents hostage</h3><p>Quit FleetDeck and every agent keeps running. They belong to Claude Code, not to the dashboard.</p></li>
+      </ul>
+    </div>
+  </section>
 
-<section id="features">
-  <div class="wrap">
-    <h2>What it does</h2>
-    <p class="prose">It drives the public <code>claude</code> and <code>codex</code> command-line tools with the logins you already have. No extra API keys, and no scraping of private files.</p>
+  <section class="section" id="faq" aria-labelledby="faq-h">
+    <div class="wrap">
+      <div class="section-head"><h2 id="faq-h">Questions</h2></div>
+      <div class="faq">
+        <details>
+          <summary>Do I need an Anthropic or OpenAI API key?</summary>
+          <div class="answer"><p>No. FleetDeck runs the <code>claude</code> and <code>codex</code> CLIs, so it uses whatever login they already have: a Claude subscription, an API account or ChatGPT.</p></div>
+        </details>
+        <details>
+          <summary>Can it answer permission prompts for me?</summary>
+          <div class="answer"><p>No, by design. It tells you an agent is waiting and takes you straight to it; you answer in Claude Code itself.</p></div>
+        </details>
+        <details>
+          <summary>What happens to my agents when I quit?</summary>
+          <div class="answer"><p>They keep running. Agents are Claude Code background sessions (or detached Codex runs), and FleetDeck picks them up again the next time you open it.</p></div>
+        </details>
+        <details>
+          <summary>Does it send my code or data anywhere?</summary>
+          <div class="answer"><p>No. FleetDeck has no server and no telemetry. Its settings and task queue live in <code>~/.config/fleetdeck</code> on your machine. The CLIs talk to their own services as they always do.</p></div>
+        </details>
+        <details>
+          <summary>Does it work on Windows?</summary>
+          <div class="answer"><p>Not natively; it needs a POSIX terminal. It runs on macOS and Linux, and should work inside WSL.</p></div>
+        </details>
+        <details>
+          <summary>Is it free?</summary>
+          <div class="answer"><p>Yes. It's MIT licensed and open source. You only pay for the Claude or ChatGPT plans you already use.</p></div>
+        </details>
+      </div>
+    </div>
+  </section>
 
-    <div class="feature">
+  <section class="closing" aria-labelledby="closing-h">
+    <div class="wrap">
       <div>
-        <h3>See who needs you</h3>
-        <p>Every agent in every registered project, with its status, branch and task. The ones stuck on a permission prompt or a question rise to the top.</p>
-        <p>Press <kbd>Enter</kbd> to attach to the agent's real Claude Code session and answer it yourself. <kbd>←</kbd> brings you back.</p>
+        <h2 id="closing-h">Try it on simulated agents first.</h2>
+        <div class="cmd">
+          <pre><span class="prompt" aria-hidden="true">$ </span><code id="cmd-close">uv tool install fleetdeck &amp;&amp; fleetdeck --demo</code></pre>
+          <button class="copy" type="button" data-copy="cmd-close" aria-label="Copy command"><span class="label">Copy</span></button>
+        </div>
       </div>
-      <img src="assets/dashboard.png" width="1800" height="858" alt="The dashboard: projects on the left, agents in the middle, details of the selected agent on the right" loading="lazy">
-    </div>
-
-    <div class="feature flip">
-      <div>
-        <h3>Queue work and let it run</h3>
-        <p>Each project has a task queue with priorities, templates and a cap on how many agents run at once. When one finishes, the next starts.</p>
-        <p>Chain tasks so B starts only once A succeeds. A second agent in the same repo gets its own git worktree, so they never collide.</p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="#install">All install options</a>
+        <a class="btn btn-ghost" href="https://github.com/RatulSikder97/fleetdeck">View on GitHub</a>
       </div>
-      <img src="assets/tasks.png" width="1800" height="858" alt="The task queue with queued, running and completed tasks" loading="lazy">
     </div>
-
-    <div class="feature">
-      <div>
-        <h3>A terminal for every agent</h3>
-        <p><kbd>Ctrl</kbd>+<kbd>T</kbd> opens a real shell in the selected agent's folder or worktree, right in the details panel, signed in as that project's account.</p>
-        <p>Press <kbd>m</kbd> on a finished agent to send a follow-up; it continues the same conversation in the background.</p>
-      </div>
-      <img src="assets/terminal.png" width="1800" height="858" alt="A shell running inside the details panel" loading="lazy">
-    </div>
-
-    <div class="feature flip">
-      <div>
-        <h3>Live logs, diffs and tests</h3>
-        <p><kbd>Space</kbd> previews an agent's live output, <kbd>d</kbd> shows its git diff, <kbd>x</kbd> runs the project's tests. Secrets are redacted before anything is shown.</p>
-      </div>
-      <img src="assets/logs-panel.png" width="1800" height="858" alt="The live log preview of an agent" loading="lazy">
-    </div>
-  </div>
-</section>
-
-<section id="accounts">
-  <div class="wrap">
-    <h2>All your accounts, side by side</h2>
-    <div class="feature">
-      <div>
-        <p>Connect several Claude Code logins and ChatGPT through the Codex CLI. Every account's agents show up together, and the sidebar filters by account.</p>
-        <p>Press <kbd>Enter</kbd> on an account to use it, sign in again, sign out, or remove it. Sign-out runs the CLI's own command for that account only.</p>
-        <p>Give a project its own account with <kbd>u</kbd>. Its agents launch on it, and after a one-time <code>fleetdeck shell-setup</code>, plain <code>claude</code> in that folder uses it too.</p>
-      </div>
-      <img src="assets/accounts.png" width="1800" height="1046" alt="The account manager for an account named work, with its status, folder and actions" loading="lazy">
-    </div>
-  </div>
-</section>
-
-<section id="keys">
-  <div class="wrap">
-    <h2>Keys worth knowing</h2>
-    <table class="keys">
-      <tr><td><kbd>n</kbd></td><td>New agent in the selected project</td></tr>
-      <tr><td><kbd>Enter</kbd></td><td>Attach to the agent and answer it in Claude Code</td></tr>
-      <tr><td><kbd>a</kbd></td><td>Queue a task</td></tr>
-      <tr><td><kbd>m</kbd></td><td>Follow up on a finished agent</td></tr>
-      <tr><td><kbd>Ctrl</kbd>+<kbd>T</kbd></td><td>Terminal in the agent's folder</td></tr>
-      <tr><td><kbd>Ctrl</kbd>+<kbd>A</kbd></td><td>Accounts (or the selected project's account)</td></tr>
-      <tr><td><kbd>Ctrl</kbd>+<kbd>P</kbd></td><td>Command palette, for everything else</td></tr>
-      <tr><td><kbd>?</kbd></td><td>All keys. Every one can be rebound in <code>~/.config/fleetdeck/config.yaml</code></td></tr>
-    </table>
-  </div>
-</section>
-
-<section id="safety">
-  <div class="wrap">
-    <h2>What it will never do</h2>
-    <ul class="promise">
-      <li><strong>Approve anything for you.</strong> Permission prompts are answered by you, inside Claude Code. No bypass flags are ever passed to Claude Code or Codex.</li>
-      <li><strong>Store your tokens.</strong> Logins stay with the CLIs. Keychain tokens are read at runtime and never written to config, the database or logs.</li>
-      <li><strong>Invent numbers.</strong> If the CLI doesn't report a value, the dashboard shows a dash instead of a guess.</li>
-      <li><strong>Hold your agents hostage.</strong> Quit FleetDeck and every agent keeps running; they belong to Claude Code.</li>
-    </ul>
-  </div>
-</section>
+  </section>
 </main>
 
-<footer>
+<footer class="site-footer">
   <div class="wrap">
-    <div class="row">
-      <a href="https://github.com/RatulSikder97/fleetdeck">Source on GitHub</a>
+    <nav class="foot-links" aria-label="Footer">
+      <a href="https://github.com/RatulSikder97/fleetdeck">Source</a>
       <a href="https://github.com/RatulSikder97/fleetdeck/blob/main/CHANGELOG.md">Changelog</a>
       <a href="https://github.com/RatulSikder97/fleetdeck/blob/main/docs/TROUBLESHOOTING.md">Troubleshooting</a>
       <a href="https://github.com/RatulSikder97/fleetdeck/issues">Report an issue</a>
       <a href="https://pypi.org/project/fleetdeck/">PyPI</a>
-    </div>
+    </nav>
     <p>MIT licensed. FleetDeck is an independent community project, not affiliated with or endorsed by Anthropic or OpenAI. "Claude" and "Claude Code" are trademarks of Anthropic, PBC; "ChatGPT" and "Codex" are trademarks of OpenAI.</p>
   </div>
 </footer>
 
-<script>
-// copy buttons
-document.querySelectorAll("[data-copy]").forEach((btn) => {
-  btn.addEventListener("click", async () => {
-    const text = document.querySelector(btn.dataset.copy).textContent.trim();
-    try {
-      await navigator.clipboard.writeText(text);
-      btn.textContent = "Copied"; btn.dataset.done = "";
-    } catch {
-      btn.textContent = "Select it";
-    }
-    setTimeout(() => { btn.textContent = "Copy"; delete btn.dataset.done; }, 1800);
-  });
-});
-// install tabs (arrow keys move between them)
-const tabs = [...document.querySelectorAll('[role="tab"]')];
-function select(tab) {
-  tabs.forEach((t) => {
-    const on = t === tab;
-    t.setAttribute("aria-selected", on);
-    t.tabIndex = on ? 0 : -1;
-    document.getElementById(t.getAttribute("aria-controls")).hidden = !on;
-  });
-}
-tabs.forEach((t, i) => {
-  t.addEventListener("click", () => select(t));
-  t.addEventListener("keydown", (e) => {
-    const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
-    if (!d) return;
-    const next = tabs[(i + d + tabs.length) % tabs.length];
-    select(next); next.focus(); e.preventDefault();
-  });
-});
-</script>
+<dialog class="zoom" id="zoom" aria-label="Enlarged screenshot">
+  <img alt="">
+  <p class="zoom-cap"></p>
+  <button class="zoom-close" type="button" aria-label="Close">×</button>
+</dialog>
+
+<script src="/assets/site.js?v=dev" defer></script>
 </body>
 </html>
